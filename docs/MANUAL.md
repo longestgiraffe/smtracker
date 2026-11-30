@@ -1,6 +1,6 @@
 # SMTracker 3 user manual
 
-This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 27 Nov 2026 (version 7c68068), copied by `scripts/manual_from_site.py`.
+This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 30 Nov 2026 (version 6910393), copied by `scripts/manual_from_site.py`.
 
 ## 1. Get started
 
@@ -2084,7 +2084,7 @@ The window has three columns: the sidebar, the page, and the right rail.
 
 - **The sidebar**, on the left. Its header gives the project's name and its number of tracks, with the track cap when one is set. Click the name to open the [project menu](#the-project-menu). Below it come three groups:
   - **Data**: **QC** and **Images & tracks**, for looking at the data before any fit.
-  - **Analyses**: **SQD**, **MSD**, **Apparent Diffusion**, **HMM**, **Spatial Map**, **Kinetics** and **Clustering**, then **SMTracker 2.0 view**, which opens [SMTracker 2.0's tabs](#smtracker-2-0-view) in a window of their own.
+  - **Analyses**: **SQD**, **MSD**, **Apparent Diffusion**, **HMM**, **Spatial Map**, **Kinetics** and **Clustering**.
   - **Figures**: the **Composer** button ([Figures](#figures)), at the foot, under **Running**.
 - **The page**, in the middle, under a breadcrumb such as "SQD > Jump distances". Click an earlier crumb to go back to it. On a condition's own page, the last crumb opens a list of the other conditions to switch to.
 - **The right rail**, with the tools for the page on screen ([The tools on the right](#the-tools-on-the-right)).
@@ -2102,7 +2102,7 @@ A section with several pages shows them as a strip at its top:
 | Apparent Diffusion | *Populations*, *Distributions*, *Per cell*, *Checks* |
 | HMM | *State diagrams*, *Slow state*, *Jump angles*, *Table* |
 
-QC, Images & tracks, Spatial Map, Kinetics, Clustering and the Composer have one page each.
+QC, Images & tracks, Spatial Map, Kinetics, Clustering and the Composer have one page each, though any analysis can have [added pages](#added-pages).
 
 #### Run a section
 
@@ -2758,7 +2758,7 @@ Apparent Diffusion has four pages on its strip: **Populations**, **Distributions
 
 #### Run it
 
-Choose how the populations are fitted, and which models, before each Run. Click **Run analysis** (before the first result) or the **Compute** mark on the right rail to open **Configure Apparent Diffusion** ([Run a section](#the-workspace)). Apparent Diffusion takes nothing from [Analysis options](#analysis-options).
+Choose how the populations are fitted, and which models, before each Run. Click **Run analysis** (before the first result) or the **Compute** mark on the right rail to open **Configure Apparent Diffusion** ([Run a section](#the-workspace)). Apparent Diffusion takes none of the SQD fit's [Analysis options](#analysis-options), though the cell filter and frame interval set there apply here too.
 
 ##### General
 
@@ -2941,156 +2941,242 @@ A free molecule also turns back near the wall, and where its steps are as small 
 
 ### Spatial Map
 
-*Where in the cell each kind of motion happens.*
+*Map where in the cell each population, state or kind of motion sits, on one averaged cell, condition by condition.*
 
-The Spatial Map shows where in the cell each kind of motion happens. **Compute** opens the settings, one page per setting. Choose the method first.
+See where in the cell each kind of motion happens. Every condition's jumps are drawn on one averaged cell, along and across its long axis, in a grid: conditions down, maps across. Use it to tell whether a slow population sits at the poles, at the membrane or along the middle.
 
-| Method | What it draws |
-|---|---|
-| **SQD** (default) | The share of each SQD population at each position along and across an averaged cell. |
-| **Apparent Diffusion** | The same for apparent-D populations. |
-| **HMM (Kinetics)** | The same for HMM states. |
-| **Confinement (SLA)** | Free, mixed and dwelling tracks, with a chance rate for each from matched free diffusion (in the **Metadata** receipt and the exported legend). Set the confinement radius and the **Minimum dwell** (default 5 steps) on their own pages. |
-| **SDA** | Maps of localizations, speed, apparent D and acceleration. **Adaptive smoothing** (on) widens the smoothing only in bins with too few steps. |
+Spatial Map has one page, though **Map this fit** on SQD, Apparent Diffusion or HMM adds a page that maps that fit. A Run maps every loaded condition.
 
-#### Populations page (SQD, Apparent Diffusion, HMM)
+#### Run it
+
+Choose the method first, then how jumps are placed and counted. Click **Run analysis** (before the first result) or the **Compute** mark on the right rail to open **Map Configuration** ([Run a section](#the-workspace)). Its settings are listed down the left, each with its current value; click one to set it on the right, with a picture and a line on what it does. Clear **Show tips** to see the controls alone.
+
+Click **Run**. If it can't run, it stays open on the page at fault, **Split** or **Bin size**, which says why.
+
+##### Method
+
+**Computational method** sets what the maps color by, and which settings follow:
+
+| Method | What it maps |
+| --- | --- |
+| *SQD* (the default) | One map per SQD population, and an **All jumps** map. |
+| *Apparent Diffusion* | One map per apparent-D population, from each track's localizations, and an **All tracks** map. |
+| *HMM (Kinetics)* | One map per HMM state, from each step, and an **All jumps** map. **Show** chooses *Steps*, *Turning back* (among a state's pairs of steps that go straight on or straight back, the share that turned back; 0.5 is no preference) or *Beyond chance* (that share minus what free molecules give at the same places; 0 is as free). |
+| *Confinement (SLA)* | SMTracker 2's Confined Map: **Free tracks**, **Mixed-behaviour tracks** and **Dwelling segments**, in SMTracker 2's colors. |
+| *SDA* | SMTracker 2's SDA maps: where molecules are, and their mean speed, apparent D and acceleration per bin. Apparent values, no fit. |
+
+Each population's map is its own density over the cell, summing to 1. Its colors compare places within that map; they don't give the population's share of the jumps at a place. (SDA's speed, D and acceleration maps are means per bin instead.)
+
+##### Populations
+
+For SQD, Apparent Diffusion and HMM:
+
+- **Use the same D as the SQD fit** (or the apparent-D or HMM fit), selected to start, takes each condition's D and number of populations from that section's last Run, so a population means the same here as there. The map then fits only the shares at those D (for HMM, the switching between states). With added pages, a list beside it picks which page supplies the D. If that section is still running, the map waits; if it has never run, Run starts it.
+- Clear it to fit each condition here. Set the number of populations on **Every condition**, or per condition: *1*, *2* or *3* (Apparent Diffusion *2* or *3*), or *Best (BIC)*. With *Fitted* split, **Localisation error** then offers *Not modelled* or *Per spot* (not at Time lag *1–4*), through the [Per spot calibration](#sqd-populations).
+
+With the box selected, a condition the section has no usable fit for is refused in its own row. If you run that section again with other settings, the map says it was made with an earlier fit, with a **Run** beside it. The grid has a column for every map some condition draws; a condition at one population shows "One population: no split", and one at *Best (BIC)* shows "waiting…" until its number is chosen.
+
+##### Split
+
+For SQD and Apparent Diffusion, **Split** decides where one population ends and the next begins:
+
+- *Fitted* (the default) cuts each condition where its fitted populations cross.
+- *Manual* takes up to four ranges you set, the same for every condition: jump length in nm for SQD, a track's mean apparent D in µm²/s for Apparent Diffusion. The page draws a condition's histogram (**Histogram of** chooses which) with the share in each range. **From the fit** starts the ranges where the fit would cut. Ranges may leave gaps but not overlap, and data in no range isn't drawn. SQD needs one time lag.
+
+##### The other settings
 
 | Setting | What it does | Default |
-|---|---|---|
-| **Populations** | Number of maps: SQD 1, 2 or 3; Apparent Diffusion 2 or 3; HMM 1, 2 or 3 states. One SQD population draws a single map, **All jumps**. | 2 |
-| **Use the same D as the SQD fit** (or the apparent-D or HMM fit) | Each condition's map takes that section's last Run: its D values, number of populations and fit settings. The map fits only the shares at those D values. The counts below and the SQD **Time lag** are grayed while it is selected. Clear it to fit each condition on its own. | Selected |
-| **Localisation error** | Shown while the box is cleared and the split is Fitted. **Not modelled**, or **Per spot**, which gives each jump (or four-step piece) its own error through the calibration SQD's Per spot uses. Not available with SQD lags 1-4 together. | Not modelled |
-| **Every condition** and one row per condition | Each condition's count: 1, 2, 3 or **Best (BIC)**. The Every condition row sets them all. | |
-| **Time lag** (SQD) | Jumps 1 to 4 frames apart; **1-4** fits all four together. | 1 |
+| --- | --- | --- |
+| **Time lag** | SQD: jumps 1 to 4 frames apart, or *1–4* together. With the box on Populations selected, the SQD fit's lag is used. | *1* |
+| **Jump drawn at** | SQD, HMM and SDA: which end of a jump is counted, *Start*, *Midpoint* or *End*. Counted at the start, long jumps read as peripheral; *Midpoint* pulls them toward the axis. | *Start* |
+| **Assignment** | SQD and HMM: *Soft* shares each jump among populations by its chance of being in each; *Hard* gives it wholly to the most likely one. | *Soft* |
+| **Fold** | *On* sums the cell's four quarters, so the map is symmetric; *Off* draws the jumps as they fell. | *Off* |
+| **Cell frame** | The averaged cell every cell is drawn onto: *Measured*, the median of every outlined cell of every condition, or *Deposit*, a fixed 2.94 × 1.00 µm frame, used when no cell can be measured. | *Measured* |
+| **Cells** | *All*, or only the *Short*, *Mid* or *Long* third by length, cut over every condition's cells together. The populations are still fitted on every cell. | *All* |
+| **Long axis** | *Normalised* stretches every cell to the drawn length, as SMTracker 2 did. *Pole-anchored* keeps each pole its own size and stretches only the middle, so a pole bin is the same distance from the tip in every cell. | *Normalised* |
+| **Bin size** | *1 px*, one camera pixel from your data's pixel size, or *In nm*, 30 to 400 nm. | *1 px* |
+| **Bin masking** | Leaves out bins built from too few jumps (**Minimum jumps per bin**, 0 to 40; 0 turns it off), or, with *Tracks* or *Cells*, from too few independent tracks or cells (n_eff, 2 to 20, provisional). | off |
+| **Weighting** | *By steps* counts every jump; *By track* counts every track once. | *By steps* |
+| **Maximum localisations per track** | *Tracks* leaves out tracks longer than the limit (40 to start); *Cells + Tracks* leaves out the whole cells that hold one. The page says what share of the jumps that removes, and **Short/long split from** sets whether the fit learns from all tracks or only the kept ones. | *Off* |
+| **Confinement radius**, **Minimum dwell** | Confinement: how close a molecule must stay to one of its own points, and for how many steps in a row (5 to start), to be dwelling. | the pixel size, 5 steps |
+| **Adaptive smoothing** | SDA: widens the speed, D and acceleration maps' smoothing only in bins with too few steps for a mean. | *On* |
 
-If the section is still running, the map waits for it; if it has never run, **Run** starts it. If you run the section again with other settings, the map says "Made with an earlier SQD fit" with a **Run** beside it. The caption and **Metadata** receipt say which D was used.
+#### Reading the maps
 
-The grid has a column for every map some condition draws. Every SQD row also draws **All jumps** (every jump once), so that column compares conditions on one footing; Apparent Diffusion draws **All tracks**. A condition at one population shows "One population: no split". A condition at **Best (BIC)** shows "waiting…" until its count is chosen. If your count is higher than Best (BIC) would choose, your count is kept and a warning under the grid says so. Any column can be hidden in **Visibility**.
+Under each map, a line gives how many jumps (or localizations) built it, and why a map isn't drawn. A map from fewer than 150 jumps, or with most bins masked, is grayed and says it's too sparse to map. A warning line under the grid names anything to check, such as a number of populations you set where Best would choose fewer. For Confinement, the chance rate from matched free diffusion is in the **Metadata** receipt and the exported legend; read every share against it.
 
-At **Hard** assignment, an HMM state that no step was most likely in gives an empty map; use Soft. A condition whose tracks never switch state is still mapped, with each track in one state, and the map says so.
+**Visibility**, on the right rail, sets how the maps are drawn, without running again:
 
-#### Split page
+- **Figures** hides or shows a column of maps.
+- **Colormap**: *jet*, *magma*, *viridis* or *Custom…* (SDA starts on *v2 hot*).
+- **Rendering**: *Bins* as computed, *Smooth* for display, *n_eff* (how many independent tracks built each bin), or for Confinement, *Tracks* as lines.
+- **Colour scale**: *Population* (one scale per column, shared by every condition, the default), *Condition* (one per row), *Map* (each map its own) or *All* (one scale for every map).
 
-| Setting | What it does | Default |
-|---|---|---|
-| **Fitted** | Cuts each condition where its fitted populations cross. | Default |
-| **Manual** | Up to four ranges that you set (jump length in nm for SQD, mean apparent D in µm²/s for Apparent Diffusion), one map per range, the same for every condition. The page shows the chosen condition's histogram and the share in each range. **From the fit** starts the ranges where the fitted maps would cut. Ranges may leave gaps but not overlap; data in no range is not drawn. Needs one time lag. | |
+##### A condition's replicates
 
-#### Other settings
+Click a condition's maps to open its replicates, one row per replicate; the breadcrumb switches to another condition. Click a spot on a map to see which cells and tracks build it, and how many independent ones (n_eff); the arrow keys move the spot, and `Escape` clears it. Pick one of the spot's largest tracks to play it over the movie, or open it in [Images & tracks](#images-tracks) or napari. The eye beside a track hides it from the map for this session, and that condition's fit is redone without it.
 
-| Setting | What it does | Default |
-|---|---|---|
-| **Jump drawn at** | Where a jump is placed: where it began, halfway, or where it landed (SQD, HMM, SDA). Counted at the start, long jumps read as peripheral; halfway pulls them toward the axis. | Start |
-| **Assignment** | **Soft** shares each jump among populations; **Hard** gives it to the most likely one. | Soft |
-| **Fold** | **On** sums the cell's four quarters, so the map is symmetric. **Off** draws the data as it fell. | Off |
-| **Cells** | All, Short, Mid or Long (thirds by cell length). | All |
-| **Minimum jumps per bin** | Bins with fewer are left blank; 0 turns it off. | 0 |
-| **Bin size** | **1 px** is one camera pixel, read from your data's pixel size and shown on the pill. **In nm** (or the slider, 30 to 400 nm) sets a bin in nm. If no pixel size is recorded, Run asks for nm. | 1 px |
-| **Cell frame** | The averaged cell the maps are drawn in. **Measured** is the median outline of this project's own cells; **Deposit** is a fixed frame from an earlier data set. | Measured |
-| **Long axis** | **Normalised** stretches every cell to the drawn length, as SMTracker 2 did, so a pole bin is a fraction of each cell. **Pole-anchored** keeps each pole's own size and stretches only the middle, so a pole bin is the same distance from the tip in every cell. | Normalized |
-| **Weighting** | **By steps** counts every jump; **By track** counts every track once. Under "Use the same D as the SQD fit" the shares follow that fit's weighting. | By steps |
-| **Maximum localisations per track** | **Tracks** leaves out tracks longer than the limit; **Cells + Tracks** leaves out the whole cells that hold one. The line under the setting says how many tracks or cells and what share of the jumps that removes. | Off |
-| **Effective sample size** | Leaves blank (gray) the bins worth fewer than the set number of independent tracks or cells. The cutoff is provisional: it has not been checked against a simulation. | Off |
+##### Where the jumps sit
 
-#### Reading the result
+**Where the jumps sit**, under the grid, plots each population's profile along the cell (distance from the nearer pole, both poles pooled) and across it (-1 to 1, the cylinder only, without the caps), against an even spread (dashed). Its table gives each population's mean |d_norm|, mean distance from the pole and share in the caps. The eye beside a condition hides it from this card and its export. Confinement has no profiles.
 
-- Click a map to open that condition's replicates; click a spot on a replicate's map to list the tracks and cells behind it. The **eye** beside a listed track hides it from the map only, for this session.
-- **Where the jumps sit** (under the maps) gives, for each population, every condition's profile along the cell (distance from the nearer pole, nm) and across it (-1 to 1), against an evenly spread population (dashed), with a table of mean |d_norm|, mean distance from the pole and share in the caps. The **eye** beside a condition in the key hides it everywhere.
-- Both cards have **Export**, with every bin in the source data.
+#### Export
 
-**Colour scale** (in **Visibility**, on the right rail):
-
-| Choice | Bars |
-|---|---|
-| **Population** (default) | One bar under each column. |
-| **Condition** | One bar to the right of each condition's maps. |
-| **Map** | One bar under every map, each on its own scale. |
-| **All** | One scale for every map. |
+The grid and the profiles card each have an export button. The grid exports as shown, with every bin in the source data and every setting in the legend; its **Map scale** sets the cells' size on paper, 6 mm per µm at a journal column unless you type another; where the columns don't fit, the cells are drawn smaller. See [Figures](#figures).
 
 ### Kinetics
 
-*Populations over time after a trigger.*
+*Follow how mobility or the populations change after something you did, against time since the trigger, and read the change against a mock addition.*
 
-Kinetics is for an experiment with a trigger at a known moment, such as a medium switch or a drug addition. For **Populations over time**, the Run dialog first asks how the compound was added.
+Use Kinetics when something happens at a known moment, such as a medium switch or a drug addition, and you want to know whether the molecules respond, and how fast. It places every step at its own time since the trigger, fits how the populations change, and chooses between "no change" and a response on movies held out of the fit.
 
-| Design | Meaning | Independent unit |
-|---|---|---|
-| **Added under the microscope** | The compound reaches the cells under the objective; the same cells are imaged before and after. | The replicate (chamber); its movies are time points of one response. |
-| **Added to the culture** (default) | You add it to the culture, incubate, mount, then film several movies of that culture. | The culture (replicate); its movies are time points, never replicates. |
-| **Added to each sample** | Each sample (slide, tube or movie) is induced at its own time. | The culture the samples came from. |
+Kinetics has one page. No condition is selected the first time, so select the conditions in **Configure kinetics**.
 
-Under **Added to each sample**, every movie is its own sample unless you give movies of one sample the same name. Type each sample's addition time or press **Paste from Excel...** (lines of `movie<TAB>time`, or a column of times in the order shown). Every movie needs a time; the Run names any that lack one.
+#### Run it
 
-#### Clock
+Choose what to read, how the compound was added, and when, before each Run. Click **Run analysis** (before the first result) or the **Compute** mark on the right rail to open **Configure kinetics** ([Run a section](#the-workspace)). Work down it from the top.
 
-| Setting | What it does |
-|---|---|
-| **Trigger frame in each movie** | The addition happened during the recording. Type the frame per condition (frame 1 is the first tracked frame). |
-| **Time after the addition** (Populations over time) | Type the clock time of the addition once per replicate (`10:30`, or `2026-10-23 10:30` if on another date), or once for all in **Same time for every replicate**. Each movie's time is read from its camera file; a movie before the addition is the baseline. A movie without a camera file is named and the condition not run. |
+##### Choose a readout
 
-The dialog plots one dot per movie for each selected condition (a model-free apparent D against time since the addition, colored by replicate), so you can see whether anything moves before choosing a readout.
-
-#### Other settings
-
-| Setting | What it does | Default |
-|---|---|---|
-| **Time resolution** | **Auto** picks a round bin width from your movies and says which; **Width in seconds** lets you type one; **Unbinned** draws no bins. | Auto |
-| **Independent unit** | Movie, cell, or **Replicate** (Populations over time). With three replicates the intervals are coarse, and the card says so. | Movie |
-| **Readout** | See below. | Mean mobility over time |
+**Readout** sets what is followed over time. Start with the mean if you only need to know whether anything moved.
 
 | Readout | What it shows |
-|---|---|
-| **Mean mobility over time** | One D at each time (the mean of every jump); the choice is only "no change" or "the D changed". Quickest and least noisy. A change in D or in the bound share both move it. |
-| **Populations over time** | Each population's D and share against time since the addition, from one model fitted to every step at its own time. |
-| **Slow fraction (HMM)** | The slow state's share against time, from a two-state HMM, with a linear and an exponential model. |
+| --- | --- |
+| *Mean mobility over time* (the default) | One D at each time, the mean of every jump, so the choice is only "no change" or "the D changed". A change in D and a change in the bound share both move it. The least noisy readout. |
+| *Populations over time* | Each population's D and share over time, from one model fitted to every step at its own time. Held-out data then decide which of the two moved. |
+| *Slow fraction (HMM)* | The slow state's share over time, from a two-state HMM fitted once. A D that changes reads here as a share that changes. |
+##### Say how it was added
 
-#### Populations over time
+For *Mean mobility over time* and *Populations over time*, **How was it added?** sets the clock and what the permutation test shuffles, and the card names which unit is independent:
 
-Held-out movies decide what changed (nothing, the shares, the D values or both) and how fast (linear, exponential or sigmoid). Where the shapes cannot be told apart, the first of exponential, sigmoid and linear is drawn bold and the others faintly.
+| Choice | What it means |
+| --- | --- |
+| *Added under the microscope* | The compound reaches the cells under the objective, so the same cells are imaged before and after. The replicate (the chamber) is the unit. |
+| *Added to the culture* (the default) | You add it to the culture, incubate and mount, then record movie 1, 2, 3. The replicate (the culture) is the unit; its movies are time points, not replicates. |
+| *Added to each sample* | Each sample (a slide, a tube, or one movie) is induced at its own time. The culture the samples came from is the unit. |
+##### Give the times
 
-| Setting | What it does |
-|---|---|
-| **Populations** | 2 or 3. |
-| **Localisation error per spot** | Each step gets its own error through the Per spot calibration; a condition without per-spot precision is fitted without it. |
-| **Also test whether movies started responding at different times** | Compares with shuffled movies. Slow (about 20 extra fits per condition); not offered for cells. |
-| **Also run the permutation test** | Asks whether the order of the clock matters at all (199 shuffles within each replicate). Its p is shown beside the held-out verdict, not instead of it; the smallest p is 0.005. |
-| **Compare with a known curve (optional)** | **Browse** for a CSV with columns `t_s, population, D_um2_s, share`; it is drawn dashed as "Reference". A `reference*.csv` in the project folder is picked up automatically; **Clear** drops it. |
+**Clock** sets when the compound was added, and its fields follow the design: *Added to the culture* uses the time after the addition, *Added under the microscope* offers either, and *Slow fraction (HMM)* always uses the trigger frame.
 
-The card shows a D panel per population over the share panel: the model as a line with its 95 % band, hollow dots for free fits per time bin and open circles for each replicate's own fit (these show the data, not the estimate). A table gives each population's values before and where the data end, and the half-time. The card says what the data cannot decide (indistinguishable shapes, an unfinished response, too few movies) and lists the window observed, the baseline, the acquisition per time window and a within-track statement.
+- **Trigger frame in each movie**: the addition happened during the recording. Type the frame per condition; frame 1 is the movie's first tracked frame.
+- **Time after the addition**: type the clock time of the addition once per replicate, such as `10:30`, or `2026-10-23 10:30` for another date. **Same time for every replicate** fills every selected condition at once. Each movie's time is read from its camera file, and movies recorded before the addition are the baseline.
+- Under *Added to each sample*, type each sample's addition time per movie. Every movie is its own sample unless you give movies of one sample the same name. **Paste from Excel…** takes one line per movie (movie, tab, time), or a column of times in the order shown.
 
-**Slow fraction (HMM)** prints how far an untriggered slow fraction drifts. That band comes from another protein, not your project; a response has to beat it. A condition whose tracks never switch state is refused.
+Typing a time selects its condition. **What the data look like, before any fit** then draws one dot per movie, a model-free apparent D against its time, colored by replicate, for the first four selected conditions. Check that something moves before you choose a readout.
+##### Set the rest and run
 
-#### Axes, export and canceling
+The last settings choose how time is binned and what counts as independent; the defaults suit most experiments.
 
-- **Axes** sets the time (x), the D panels' y and the share y (%). A typed range stays through a new Run until **Auto**. In the Axes popover, **time axis in** switches Seconds (default) and Minutes; it changes the display only.
-- **Export** writes the figure, source data and legend. **Export all conditions…** draws every condition on one time axis. The Export dialog's **Slowest D** and **Other shares** boxes (both on) leave out the slowest D and draw only the slowest share. **Export against the mock…** draws each treated condition beside its mock.
-- **Cancel** stops a run. A repeated Run on the same data is read from the kept results. A failed condition shows its message on the card.
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Time resolution** | *Auto* picks a round bin width from your movies and says why; *Width in seconds* takes your own; *Unbinned* draws no bins. For the population readouts, bins only draw the free fits beside the model, which uses every step at its own time. | *Auto* |
+| **Independent unit** | *Movie*, *Cell* or *Replicate*: what's held out to choose the model and resampled for every interval. With *Movie* or *Cell*, the intervals leave out the variation between replicates, and the card says so. *Slow fraction (HMM)* takes movies or cells only. | *Movie* |
+| **Populations** | *Populations over time* only: *2* or *3*. | *2* |
+| **Localisation error per spot** (population readouts) | Each step's own error, through the per-spot calibration of [SQD: Populations](#sqd-populations). Conditions whose tracks carry none are fitted without it. | cleared |
+| **Also test whether movies started responding at different times** (population readouts) | Compares with shuffled movies, at about 20 extra fits per condition. | cleared |
+| **Also run the permutation test** (population readouts) | Asks whether the order of the clock matters at all: 199 shuffles of the clocks within each replicate. Its p is shown beside the held-out verdict, not instead of it; the smallest it can be is 0.005. | cleared |
+| **Compare with a known curve (optional)** (*Populations over time*) | **Browse…** for a CSV with columns `t_s`, `population`, `D_um2_s` and `share`, drawn dashed as "Reference". A `reference*.csv` in the folder above the conditions is picked up by itself; **Clear** drops it. | none |
+| **Compare with a mock addition (optional)** (population readouts) | A condition imaged on the same schedule with nothing added ([below](#against-a-mock-addition)). | *None* |
+| **Also align each unit to its own onset** (*Slow fraction (HMM)*) | Aligns each unit to its own onset before averaging, with the null always shown beside it. Slower, and not with *Unbinned*. | cleared |
+
+Click **Run**. Until everything needed is filled in, **Run** is grayed out and a line beside it names what's missing, such as a movie without a time. A movie without a camera file can't be placed on the clock, and its condition isn't run.
+
+A Run writes the addition times you typed to `kinetics_additions.json` in each condition's folder, so the next Run starts from them.
+
+#### Reading a card
+
+Each condition's card shows how its mobility changes over time, and which model of that change the held-out data support. For *Populations over time*, a D panel per population sits above the share panel; *Mean mobility over time* shows one D panel. The model is a line with its 95 % band; hollow dots are free fits per time bin, and open circles are each replicate's own fit; under *Unbinned*, neither is drawn. The dots and circles show the data; the line is the estimate.
+
+The model is chosen on held-out units: "no change", or a change in the shares, the D or both (for *Mean mobility over time*, only the D), shaped linear, exponential or sigmoid. A change wins only when it predicts the held-out units better by 2 standard errors. Where the shapes can't be told apart, the first of exponential, sigmoid and linear is drawn bold and the others faintly. At least three units are needed.
+
+Under the chart:
+
+- The model table: how far each model is behind the best, and how many units it won.
+- The verdict, such as "The mean D changed (exponential response)", or "No change shown".
+- The values: each population's D and share before, and where the data end, with intervals, and the half-time.
+- What the data can't decide: shapes it can't tell apart, a response not complete where the data end, or too few units for a reliable interval (fewer than five).
+- Design and acquisition: the window observed, the baseline, and the track length and localization error per time window, so a change in acquisition can't pass for a response.
+
+*Slow fraction (HMM)* compares a linear and an exponential model on held-out units, and recommends the exponential only when it beats the line by 2 standard errors. A condition whose tracks never switch state has nothing to time, and its card says so.
+
+#### Against a mock addition
+
+Real sessions drift with nothing added, so a change in one condition alone is mixed up with time in the session. Without a mock, a card with baseline movies under *Added to the culture* or *Added to each sample* warns that a drift can read as a response.
+
+Choose a condition imaged on the same schedule with nothing added under **Compare with a mock addition (optional)**, and select it too. Every other card then opens with **Against the mock addition**. It compares each replicate's change, from its baseline to the **After window**, with the mock's, by Welch's test on the replicates (never paired). It reads the mean D for *Mean mobility over time*, and the bound share for *Populations over time*. The card also gives the smallest change this comparison finds four times in five.
+
+**After window** defaults to *Auto*, which starts where the treated condition's response is 90 % complete, or at the middle of the record after the addition. *Start in seconds* lets you set it. The held-out verdict follows the mock block.
+
+#### Export
+
+Each card has an export button. The two population readouts' cards also have **Axes**: time, one y range for every D panel, and the share's y. A typed range stays through a new Run until **Auto**. In the Axes popover, **time axis in** switches *Seconds* (the default) and *Minutes*, for display only. **Export all conditions…** draws every condition on one time axis, and **Export against the mock…** draws each treated condition beside its mock. In the export dialog, **Slowest D** and **Other shares** (both on) leave out the slowest D and draw only the slowest share when cleared. See [Figures](#figures).
 
 ### Clustering
 
-*Groups tracks by the shape of their MSD.*
+*Group each track's MSD curve with k-means, and see whether the groups go beyond what chance tracks give.*
 
-Clustering groups each track's MSD curve with k-means. Because k-means always finds clusters, each grouping is also made on tracks that contain none, and the card says whether the data beat that chance. A cluster is a curve shape, not a diffusive state; read it beside the SQD fractions.
+Use Clustering as an exploratory cross-check, as SMTracker 2's Clustering tab was: it groups each track's MSD curve with k-means. Because k-means finds clusters in any data, the same analysis also runs on chance tracks that hold none, and each card says whether your data go beyond them. A cluster is a curve shape, not a diffusive state, so read it beside the fractions on [SQD: Populations](#sqd-populations).
 
-**Run** opens the settings.
+Clustering has one page. A Run covers every loaded condition, and doesn't need an SQD Run first.
+
+#### Run it
+
+Choose how the curves are built, and what they're scored against, before each Run. Click **Run analysis** (before the first result) or the **Compute** mark on the right rail to open **Configure clustering** ([Run a section](#the-workspace)):
 
 | Setting | What it does | Default |
-|---|---|---|
-| **Lags** | Lags per curve (3, 4, 6 or 8); a track needs all of them. | 4 |
-| **Feature scale** | **MSD**, or **log MSD**, which damps the noisy tail. | MSD |
-| **Clusters** | **Each condition alone**, or **Shared clusters**. | Each condition alone |
-| **Number of clusters (k)** | **Data chooses**, or a k you set (shared clusters only). | Data chooses |
-| **Largest k the data may choose** | 3, 4 or 5. | 4 |
-| **Chance** | **The SQD mixture** draws chance tracks from the condition's fitted SQD populations; **One free population** draws tracks of a single D and only asks whether the curves hold more than one D. | The SQD mixture |
-| **Localisation error** | For the SQD mixture: **Per spot**, **The acquisition's**, or **Set** in nm. | Per spot |
-| **SQD populations** | **Best (BIC)**, 1, 2 or 3. | Best (BIC) |
-| **Chance draws** | 20, 50 or 100. | 20 |
+| --- | --- | --- |
+| **Lags** | How many lags each track's MSD curve has: *3*, *4*, *6* or *8*. A track needs all of them, so more lags keep fewer tracks but describe the shape better. 4 is SMTracker 2's. | *4* |
+| **Feature scale** | *MSD*, as in SMTracker 2, or *log MSD*, which damps the noisy top of short tracks' curves. | *MSD* |
+| **Clusters** | *Each condition alone*: every condition gets its own clusters, so their shares can't be compared. *Shared clusters*: one set of clusters for every condition ([below](#shared-clusters)). | *Each condition alone* |
+| **Number of clusters (k)** | *Data chooses*, or *2* to *5* set by hand. Shared clusters only. | *Data chooses* |
+| **Largest k the data may choose** | k is tried from 2 up to this: *3*, *4* or *5*. | *4* |
+| **Chance** | What the grouping is scored against ([below](#scored-against-chance)): *The SQD mixture* or *One free population*. | *The SQD mixture* |
+| **Localisation error** | For the SQD mixture: *Per spot*, *The acquisition's*, or *Set*, one value in nm for every condition (30 nm to start). | *Per spot* |
+| **SQD populations** | For the SQD mixture: *Best (BIC)*, which picks 1 to 3 populations, or *1*, *2* or *3*. | *Best (BIC)* |
+| **Chance draws** | How many sets of chance tracks: *20*, *50* or *100*. 20 is the fewest whose spread can be quoted; more cost time. | *20* |
 
-**Cancel** ends the Run's workers.
+The defaults hold for a new page; after that, the dialog starts from the last Run. Click **Run**. With a k set by hand, **Largest k the data may choose** and **Chance draws** are grayed out, because no chance test is made. Shared clusters need at least two conditions. Stopping a Run with the **Compute** mark drops its results, though work already under way stops only when nothing else in the workspace is running.
 
-Each card opens with **Cluster structure beyond the SQD mixture at k = 3**, or **No cluster structure beyond the SQD mixture**, meaning the grouping beats chance by more than two standard deviations of the chance draws. When it does not, the clusters wait behind **Show the clusters anyway**; they are then the best partition of noise. Each cluster, slowest first, shows its share of tracks, MSD curve, D, alpha and share per replicate. Real long tracks are slower on average, so a length effect alone can read as structure beyond the mixture.
+#### Scored against chance
 
-**Shared clusters** fits the clusters once on all conditions' pooled tracks, so cluster 1 is the slowest curve shape everywhere. One card shows each condition's share per cluster, a dot per replicate with mean and SD, and a table. **Test conditions** (off) adds Welch's test on the replicates' shares for each pair and cluster, Holm-adjusted; replicates are independent samples, never matched by number. A share is a fraction of tracks, not of steps, and is not an SQD fraction.
+Because k-means always finds groups, a cluster is worth reading only when your data group better than chance tracks do. Each grouping is scored with the Calinski-Harabasz index, which rises as clusters are tighter and further apart. The same steps then run on each set of chance tracks. For each k, the card's table gives the data's **Index**, the chance draws' **Chance ± SD**, the **Excess** and the **Excess / SD**. The k shown is the one with the largest Excess / SD, and the data count as beyond chance when the excess there is more than two chance SDs. That's a convention, not a p-value, and it isn't corrected for trying several k.
+
+The two kinds of chance ask different questions:
+
+- **The SQD mixture** draws tracks from the condition's own SQD populations, fitted at lag 1, with its track lengths and localization error. Beating it means the curves hold something those populations don't explain, such as switching or confinement. It needs at least 50 steps.
+- **One free population** draws tracks of a single D, with the same lengths and no localization error. Beating it only means the curves hold more than one D, which any condition with two SQD populations does.
+
+A drawn track keeps one population for its whole length, while real long tracks are slower on average. So a track-length effect alone can read as structure beyond the SQD mixture.
+
+#### A condition's card
+
+Under *Each condition alone*, each condition gets a card that says whether its tracks group beyond chance, and how. Hover over **How to read this section**, above the cards, for the reading notes. The line above it repeats the Run's settings.
+
+The card opens with its verdict, such as "Cluster structure beyond the SQD mixture at k = 3" or "No cluster structure beyond the SQD mixture". A line under it says what the verdict means. Then come:
+
+- The k table, scoring every k tried.
+- The clusters: each cluster's ensemble MSD against lag time, numbered from the slowest D, and a table of its **Tracks**, **Share of all tracks**, **D (µm²/s)**, **alpha** and **R²**. With two or more replicates, a last column gives each cluster's share per replicate, as mean ± SD.
+
+When the data don't go beyond chance, the clusters are folded away; click **Show the clusters anyway** to see them, drawn faded: they split tracks the chance explains as well, so don't read them as structure. The caption counts the tracks long enough to cluster, and warns when the smallest cluster holds fewer than 30 tracks.
+
+A share is a fraction of tracks, each counted once, not of steps, so it isn't an SQD fraction and the two needn't agree. Under *Each condition alone*, cluster 1 of one condition isn't cluster 1 of another.
+
+#### Shared clusters
+
+*Shared clusters* finds the clusters once, on every condition's tracks pooled, then assigns each condition's tracks to them. Cluster 1 is then the same curve shape everywhere, numbered from the slowest, so the shares can be compared. One card holds:
+
+- the verdict and k table, judged on the pooled tracks;
+- a chart of each condition's share per cluster: a dot per replicate, with their mean and SD;
+- a table of each condition's replicates, tracks, and share in each cluster;
+- the pooled clusters' curves and table.
+
+**Test conditions**, on the shared card, is *Off* to start. Set it to *Welch on replicates* to add a table comparing every pair of conditions in every cluster: Welch's t-test on the replicates' shares, Holm-adjusted over all the tests made. Replicates are independent samples, never matched by number. A condition with one replicate can't be tested.
+
+When the data don't go beyond chance, the shares, their table and **Test conditions** are folded away with the curves. With a k set by hand, no chance test is made: the card says so, and the k table is empty. The shares still compare, because every condition sits on the same clusters.
+
+#### Export
+
+Each card has an export button and **Axes**, for lag time (s) and MSD (µm²). A condition's card exports its cluster curves, with the cluster table in the source data. The shared card exports the shares chart; its pooled curves are exported through the Composer's **Export every figure…**. See [Figures](#figures).
 
 ### SMTracker 2.0 view
 
@@ -3104,62 +3190,116 @@ Each tab works as it did in SMTracker 2.0: pick the settings on the left and cli
 
 ### Figures
 
-*Export any result as a figure with its source data, significance brackets and the Composer.*
+*Export any chart as a journal-ready figure with its source data, add significance brackets, and put several charts together in the Composer.*
 
-Every chart has an **Export** button. Its dialog has these rows (only those a chart can use appear):
+Turn any result into a figure ready for a journal: every chart exports at a journal's width and type sizes, with its source data and a drafted legend beside it. Significance brackets are set on the chart and exported as shown, and the Composer lays several charts out as one lettered figure.
 
-- **For**: Nature (default), Cell, eLife, Slides, Dark slides or Poster. Colors follow the figure's page, not the screen.
-- **Width**: **1/4**, **1/3**, **1/2**, **2/3**, **3/4**, **Full** (a fraction of the journal's full width: Nature 183 mm, Cell 174, eLife 170), or Custom in mm. The same fraction means the same width in the Composer.
-- **Size**, **Font**: height and font; the font size applies to all text.
-- **Files**: PDF and PNG at 600 dpi; SVG and TIFF are also offered. Each figure comes with source data (`.xlsx`, `.csv`) and a draft legend.
-- **Title**: filled in from the project and editable.
-- **Names**: how each condition is named in the figure (empty keeps its own). Grouped bubble charts list their **Group headers** and **Column labels** here.
-- **Show**: the parts this chart has. For the Spatial Map: **Numbers**, **Scale bar** (length typed; empty is 1 µm), **Colour bar** and **Labels**.
-- **Map scale** (Spatial Map): cell size in mm per µm. Empty is the standard, 6 mm per µm at a journal column, so map figures compare cell for cell. Where the columns do not fit, the cells shrink and the line under the preview gives the scale drawn.
+#### Export a chart
 
-Text that does not fit takes its short form ("1-pop"), then shrinks to the journal's minimum (Nature 5 pt, Cell 6, eLife 7), then wraps. The line under the preview marks anything shortened or too small. Bubble numbers sit under their bubbles; when columns are narrow, the ± goes on a second line.
+Export any chart at a journal's size, with its source data and a draft legend. Click the export button on a chart, or a page's button for every condition (**Export all…**, **Export all conditions…** or **Export all diagrams…**), to open **Export figure**. The settings are on the left and a preview on the right; only the rows the chart can use appear.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **For** | *Nature*, *Cell*, *eLife*, *Slides*, *Dark slides* or *Poster*: the width, type sizes and minimum the figure is checked against. Colors follow the figure's page, not the screen. Choosing one resets the font size and height. | *Nature* |
+| **Width** | A fraction of the journal's full width: *1/4*, *1/3*, *1/2*, *2/3*, *3/4* or *Full*, or *Custom* in mm. *1/2* and *Full* are one and two columns, and *2/3* is Cell's 1.5 columns. | *1/2* |
+| **Size** | The width in use and the height, in mm. Clear **auto height** to type the height. | auto height |
+| **Font** | *Arial*, *Helvetica* or *Inter*, and the body size in pt, which starts at the journal's. Tick labels and numbers are set one point smaller, and the title in bold. | *Arial* |
+| **Show** | The parts this chart has, such as **Numbers**, **Grid**, **Legend** and **n** (the sample size under each column). | most on; some start as the chart shows them |
+| **Files** | *PDF*, *SVG*, *PNG* and *TIFF*. **Images** sets PNG and TIFF to 300 or 600 dpi. | PDF, PNG at 600 dpi |
+| **Title** | Centered over the figure, in bold. It starts as the project's name (and the condition's, for a chart of one); type to change it, or clear it for none. | the project's name |
+| **Y axis**, **X axis** | Each axis's title, and where it starts and ends; empty is automatic. The figure starts on the chart's own typed range. | the chart's |
+| **Names** | How each condition is named in the figure; empty keeps its own. Grouped charts list **Group headers** and **Column labels**. | own names |
+
+Full width is 183 mm for Nature, 174 for Cell and 170 for eLife, and the same fraction means the same width in the Composer.
+
+Some charts add settings of their own. For the Spatial Map, **Show** adds **Scale bar** (type its length, or leave it empty for a round one), **Colour bar** and **Labels**, and **Map scale** sets the cells' size in mm per µm: 6 mm per µm at a journal column unless you type another, so map figures compare cell for cell. The **Fit** setting of Jump distances and Apparent Diffusion, the **Y unit** of Jump distances, and HMM's **Grid** and condition boxes are described on their pages.
+
+Under the preview, a line gives the size and font. A check line names anything to fix: text under the journal's minimum, a figure taller than the journal allows, text that runs off or overlaps, or lines too thin for print. Text that doesn't fit first takes its short form ("1-pop" for "1 population"). Then it shrinks to the journal's minimum (Nature 5 pt, Cell 6, eLife 7), then wraps; it's never cut. Bubble numbers sit under their bubbles; in narrow columns, the ± goes on a second line.
+
+- **Export…** writes the figure files, with the plotted values as a CSV and an Excel workbook (`.source_data.xlsx`), a draft legend (`.legend.txt`), and the settings (`.figure.json`). Check the legend against your analysis before you use it. The folder then opens.
+- **Copy image** puts the figure on the clipboard at 300 dpi, for a slide or a message.
+- **Add to composer** keeps the chart, as set here, as a panel of a multi-panel figure ([below](#the-composer)).
+
+The style (journal, width, font, files, Show) is remembered for your next export; a chart's titles, names and ranges are remembered for that chart in this project.
 
 #### Significance
 
-Significance is set on the chart (SQD and Apparent Diffusion bubbles and the HMM comparison; off by default) and exported as shown. Open **Significance** on the right rail, pick two conditions, press **+** for each pair, then choose whose fraction (one population or **all**) and the test.
+Significance brackets compare conditions on the chart, and the export draws them as shown. They're offered on the *Populations* bubbles of SQD and Apparent Diffusion, and on HMM's *Slow state* panels, and are off to start. Run the section with *Replicates* (or *Chunks*) uncertainty to get a p.
+
+Click **Significance** on the right rail:
+
+1. Select the pairs to compare, or choose a rule under **Pick pairs by a rule**: *Every pair* or *Each against* one condition. Selecting the first pair turns **Brackets on the chart** on.
+2. Choose the test.
+3. Choose whose fraction: one population (*1 (slowest)* and up), *all*, or *D &lt;* the run's threshold (0.15 µm²/s to start), the share below it, where the data carry it. Conditions fitted with different numbers of populations can only be compared on that share. On HMM, choose a panel instead.
+4. Choose what a bracket says: *Stars*, *Exact p* or *Both*.
 
 | Test | What it asks | Needs |
-|---|---|---|
-| **Welch on replicates** | The standard: each condition's replicates form one sample. | 2 replicates a side |
-| **Paired t (declared pairs)** | Differences within replicate pairs declared on the Groups board. Use it only where the pairing is real. | **Pair replicates** selected, 2 shared pairs |
-| **Equivalence (TOST)** | Are the two the same within a margin (5 points by default)? Shows ≈ or "not ≈". | 2 replicates a side |
-| **Mixed model** | Each cell's fraction, cells within movies within replicates. | SQD or Apparent Diffusion bubbles, 2 replicates a side |
-| **Bayesian model** | Hierarchical model on each cell's fraction; takes one replicate on one side. | SQD or Apparent Diffusion bubbles, 3 replicates in all |
-| **Meta-analysis** | Each replicate with its own uncertainty, random effects between replicates. | SQD or Apparent Diffusion bubbles, 3 replicates a side |
-| **Hierarchical bootstrap** | Replicates, then movies, then cells resampled. | SQD or Apparent Diffusion bubbles, 3 replicates a side |
+| --- | --- | --- |
+| **Welch on replicates** | Do the conditions differ? Each condition's replicates form one sample; the standard. | 2 replicates a side |
+| **Paired t (declared pairs)** | The difference within replicate pairs, each one culture or session in both conditions, declared with **Pair replicates** on [Opening a project](#opening-a-project). Use it only where the pairing is real; it's listed only when pairs are declared. | 2 shared pairs |
+| **Equivalence (TOST)** | Are the two the same within a margin (**Same within ±**, 5 percentage points by default)? A bracket shows ≈ or "not ≈". A non-significant Welch p doesn't show this. | 2 replicates a side |
+| **Difference beyond margin** | Do they differ by more than the margin? A smaller difference is never significant, however much data there is. | 2 replicates a side |
+| **Mixed model** | Each cell's fraction, cells within movies within replicates. | 2 replicates a side |
+| **Bayesian model** | Each cell's fraction in a hierarchical model; works with one replicate on a side. | 3 replicates in all, 3 cells a side |
+| **Meta-analysis** | Each replicate with its own uncertainty, random effects between replicates. | 3 replicates a side |
+| **Hierarchical bootstrap** | Replicates, then movies, then cells resampled. | 3 replicates a side |
 
-The last four tests use each cell's fraction, so they need cell outlines and a D shared by a condition's replicates (**Force same D across** **Replicates** or **Whole data set**). Beside the Bayesian, meta-analysis and bootstrap p, the legend gives the design's floor ("an exact test on 3 v 3 replicates cannot go below 0.1"). Under Uncertainty **Chunks**, only Welch and equivalence are offered.
+Set the margin before you look at the results, not from the data you're testing. The last four tests use each cell's fraction. So they're offered only on the SQD and Apparent Diffusion bubbles, and they need cell outlines. They also need a D shared by each condition's replicates: **Force same D across** on *Replicates* or *Whole data set*. Beside the Bayesian, meta-analysis and bootstrap p, the legend gives the lowest p the design can reach, such as 0.1 for 3 against 3 replicates. HMM offers Welch and the paired test only.
 
-A bracket shows **stars** by default (\* p &lt; 0.05, \*\* &lt; 0.01, \*\*\* &lt; 0.001; edit under **Stars at p &lt;**), the exact p, or both. The p is Holm-adjusted over the tests shown; **Correction** offers Benjamini-Hochberg instead, and the legend names the one used. Conditions fitted with different numbers of populations cannot compare "population 1"; choose **D &lt; 0.15** (the share below that threshold). A population flagged by **Check the fit** (under 5 %, or two populations within twofold in D) is still bracketed; the flag line names it.
+On HMM, chunks give no bracket. On the bubbles, under *Chunks* uncertainty, the test starts on **Difference beyond margin**, because two cultures always differ a little; Welch and equivalence run on the chunks too, and each line gives the range of p over other deals of the chunks.
 
-#### Composer
+Under **Stars at p &lt;**, set one threshold per star (*0.05*, *0.01* and *0.001* to start); a p above the first reads "ns". The p is Holm-adjusted over the brackets shown; **Correction** offers Benjamini-Hochberg instead, and the legend names the one used. A population flagged by **Check the fit** (under 5 %, or two populations within twofold in D) keeps its bracket, and the warning under the chart names it.
 
-- **Add to composer** (Export dialog) collects panels; the **Composer** section lays them out as one figure. **Export every figure…** writes every computed chart into one folder.
-- Each panel has a **width** (1/4 to Full); a row takes panels in order until the next would pass the full width. **Rows** is Auto or fixed.
-- The **pencil** on a panel opens that chart's Export dialog with the panel's settings. **Apply to panel** changes that panel only; **Cancel** leaves it. Journal, width, size, font and files are set in the Composer.
-- Every Composer export writes a `<name>.composer` file. **Open…** in the Panels card restores the figure with its data, without the project; **Save…** writes one without exporting. It holds the figure's data, so share it like source data and open only files you made.
+#### The Composer
+
+The **Composer**, at the foot of the sidebar, combines panels from any chart's **Export figure** into one lettered figure, with one source-data sheet per panel. A panel is a snapshot: the chart as it was when added, so a later Run doesn't change it.
+
+- **For**, **Size**, **Font**, **Files** and **Images** are set for the whole figure. **Rows** is *Auto* or a fixed grid; **Letters** is *Journal* (Nature's a, b, c; others' A, B, C), *a, b, c*, *A, B, C* or *None*.
+- Each panel has a **width** (1/4 to Full) and, with several rows, how many rows it spans. A row takes panels in order until the next would pass the full width.
+- **size** shrinks a panel in its cell, and **snap to** makes its plot as tall or as wide as another panel's, lined up.
+- The arrows reorder panels, and the pencil opens that chart's **Export figure** with the panel's own words: titles, names, ranges and what it shows. Click **Apply to panel** to change that panel only, or **Cancel** to leave it.
+
+**Export…** writes the figure, a CSV per panel, one workbook with a sheet per panel, the legend, and a `.composer` file. **Open…** in the **Panels** card reopens a `.composer` file with its data, without the project; **Save…** writes one without exporting. A `.composer` file holds the figure's data, so share it like source data, and open only files you made.
+
+**Export every figure…** writes every chart computed in the workspace into one folder, each with the settings it was last exported with, and the composition if it has panels. A `figures.txt` lists them, and names any that couldn't be written.
 
 ### Analysis options
 
-*The standards a new analysis session starts from.*
+*Set the standards a new analysis starts from: the SQD fit's settings, the cell filter, the frame interval, and update checks.*
 
-The **Analysis options** screen (the button at the foot of the analysis rail) sets the standards a new session starts from.
+Set the standards once, so every new analysis starts the way you work. An option is never a second control: each one is the value a control on a page starts from, mostly in **Configure SQD**. Changing an option reruns nothing.
+
+Open **Analysis options** from the **Options** button on the right rail of the workspace, or at the top right of the analysis start page before you open a project. Click **Save** to keep your changes; nothing is saved until you do. **Reset to defaults** puts every option back. The options are kept for you on this computer, not in the project.
+
+#### SQD fit
+
+These are the standards for **Configure SQD** on [SQD: Populations](#sqd-populations). Other sections keep their own settings.
 
 | Option | What it does | Default |
-|---|---|---|
-| **Weighting** | SQD fit: **Step** counts every displacement once; **Track** counts every track once. | Step |
-| **Uncertainty** | SQD fit: **Replicates**, **None**, **Movies**, **Cells** (single session, slow) or **Chunks** (random chunks as pseudo-replicates, for data without replicates). | Replicates |
-| **Chunks per condition** | Chunks each condition is dealt into (2 to 20). | 5 |
-| **ECDF** | **Fast** fits at 2000 points; **Full** uses every point (slower). | Fast |
-| **Optimiser** | **Fast** uses exact derivatives; **Standard** estimates them numerically. | Fast |
-| **Best (BIC) also tries 4 populations** | Adds four populations to Best (BIC)'s 1 to 3 (about 70 s more per condition). | Off |
-| **Outline tolerance** | Keeps a track when every point lies inside its outline widened by this distance (0 to 500 nm). Tight outlines raise the slow fraction. Applies when a project is next opened; QC says how many tracks it added. | 0 nm |
-| **One frame interval for movies within** | Movies whose frame intervals differ by less than this are put on one interval; further apart, a pooled fit refuses them. 0 never rescales. Applies when a project is next opened. | 10 % |
+| --- | --- | --- |
+| **Weighting** | *Step* counts every displacement once, so a fraction is the share of observed time, as in SMTracker 2. *Track* counts every track once, so it's the share of molecules. | *Step* |
+| **Uncertainty** | *None*, *Replicates*, *Movies*, *Cells* or *Chunks* ([Uncertainty](#the-workspace)). *Movies* and *Cells* are for single-session data, and slow. | *Replicates* |
+| **Chunks per condition** | Under *Chunks*, how many random chunks each condition's movies are dealt into, from 2 to 20. | 5 |
+| **ECDF** | *Fast* evaluates the fit at 2000 points along the ECDF; *Full* at every point, exact and slower. | *Fast* |
+| **Optimiser** | *Fast* uses the model's exact derivatives, about twofold faster at 3 populations; *Standard* estimates them numerically. Both give the same fits, on SQD and on Jump distances. | *Fast* |
+| **Best (BIC) also tries 4 populations** | Lets Best choose 4 populations as well as 1 to 3, at about 70 s more per condition. SMTracker 2 fits 1 to 3 only. | cleared |
+
+When you save from the workspace, a new standard applies at once to every SQD page whose setting still sat at the old standard. A setting you changed in the dialog keeps your value, and nothing is fitted again until the next Run. **Force same D across**, **Overlay**, **Time lag** and **Localisation error** have no standard: a new page starts them at *Replicates*, *Off*, *1* and *Not modelled*.
+
+#### Cell filter and frame interval
+
+These two shape the tracks every section reads, so they apply when a project is next opened.
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| **Outline tolerance** | Keeps a track when every point lies inside its cell outline widened by this distance, from 0 to 500 nm. 0 is SMTracker 2's filter. Tight outlines drop free molecules near the membrane and raise the slow fraction; QC says how many tracks the tolerance added. | 0 nm |
+| **One frame interval for movies within** | When all the project's frame intervals lie within this of each other (0 to 25 %), every movie is rescaled to the most common interval, so D reads the same. Further apart, nothing is rescaled, and a pooled fit refuses them. | 10 % |
+
+Set the frame-interval limit to 0 to never rescale. A session you saved keeps the outline tolerance it was saved with.
+
+#### Updates
+
+SMTracker can tell you when a newer version is out. **Check for updates at start**, selected by default, asks GitHub once a day, when SMTracker starts, whether a newer version is out, and tells you if there is one. It sends nothing about you or your data, and installs nothing until you click the button. This option is shared with the preparation and cell-outline screens, and **Reset to defaults** resets it too.
 
 ## 5. Reference
 
@@ -3255,7 +3395,7 @@ SMTracker 3 is a new program, written in Python. It no longer needs MATLAB, and 
 - **SMTracker 2.0 view.** SMTracker 2.0's eight tabs, computed its way, on the conditions you have loaded ([SMTracker 2.0 view](#smtracker-2-0-view)).
 - **Installer and updates.** Installs without administrator rights, offers the segmentation pack and Fiji, and looks once a day for a newer release, which it installs only when you click ([Update SMTracker](#install-and-open-smtracker)).
 - **Report on GitHub.** Report a problem saves the log as a zip and opens a new report on GitHub with the version and the end of the log filled in; nothing is sent until you submit it.
-- **Fixes to SMTracker 2.0:** fraction error bars assigned to the wrong condition, a crash with one population, a limit of seven conditions, and fits that failed without saying so.
+- **Fixes to SMTracker 2.0:** fraction error bars assigned to the wrong condition, and fits that failed without saying so.
 
 #### SMTracker 2.0
 
