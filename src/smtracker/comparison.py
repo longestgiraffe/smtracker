@@ -153,9 +153,12 @@ CONDITION_SCOPES = ("condition", "replicate")
 #: (`sqd.zero_jumps`), so a joint fit with a few zeros has its populations changed.
 #: 14 (4 Nov 2026): the Whole data set payload carries the joint fit's exact-zero decision (``zero_jumps``), as the
 #: other scopes carry theirs; a payload kept before has none.
+#: 15 (1 Dec 2026): a jump of exactly 0 between two spots without a sub-pixel position is left out
+#: (`observables.squared_displacements`): a condition with a few of them had an immobile population of 0.03 % in its
+#: slow population's place.
 #: (23 Nov 2026: the chunk rule changed, chunks of at least three movies, and its key carries that,
 #: `replicate_settings`' ``pseudo_min``, rather than this version: a Run without Chunks keeps every entry it had.)
-COMPARISON_CACHE_VERSION = 14
+COMPARISON_CACHE_VERSION = 15
 
 #: A cell's fraction from fewer steps than this is mostly noise; such cells are left out of the
 #: mixed model's data and counted (``cells_left_out``).

@@ -32,6 +32,8 @@ and says so. An enabled control that cannot work is worse than an absent one.
 """
 from __future__ import annotations
 
+import sys
+
 __all__ = ["SegmentWindow", "launch", "describe_folder"]
 
 #: Shown in a condition's folder picker when nothing resolved. NOT the first folder:
@@ -171,23 +173,17 @@ def gpu_available() -> tuple[bool, str]:
     which from outside is indistinguishable from a hang, reported as "loading for 10
     years and nothing is opening". The window asks for it on a thread AFTER it is up.
     """
-    try:
-        import torch
-    except ImportError:
-        return False, "torch is not installed in this application"
-    try:
-        if torch.cuda.is_available():
-            return True, torch.cuda.get_device_name(0)
-    except Exception as exc:                              # noqa: BLE001 - reported
-        return False, f"{type(exc).__name__}: {exc}"
-    return False, gpu_reason(getattr(getattr(torch, "version", None), "cuda", None),
-                             getattr(torch, "__version__", ""))
+    from .backends import gpu_usable
+
+    return gpu_usable()
 
 
 def gpu_reason(cuda_build, version: str = "") -> str:
     """Why no GPU is offered when torch sees none, from what torch was BUILT with (``torch.version.cuda``; None for a
     CPU-only build). Found 3 Nov 2026 (tester B18): on a machine with a GTX 1650 and torch 2.13.0+cpu the line said
     "no CUDA device is visible", blaming the machine; the cause was the CPU-only torch, as the trainer window said."""
+    if sys.platform == "darwin":
+        return "on a Mac, segmenting runs on the processor (CPU)"
     if not cuda_build:
         named = f" ({version})" if version else ""
         return (f"the torch here is CPU-only{named}, so it cannot use a GPU even if the machine has one; "

@@ -424,6 +424,15 @@ def split_chain_mask(mask, min_cell_len=18, max_cell_len=55):
 
 
 # -- its per-series loop (process_series), without the file writing ------------------------ #
+def _capsule(mask, **kwargs) -> tuple:
+    """The original's `build_capsule`, or no capsule where it divides by zero (a piece one or two pixels long, 1 Dec 2026:
+    one such piece stopped the whole field)."""
+    try:
+        return build_capsule(mask, **kwargs)
+    except ZeroDivisionError:
+        return None, None, None
+
+
 def meshes_from_masks(masks) -> tuple:
     """``(cells, stats)`` from an omnipose label image, as `process_series` built them:
     ``cells`` is ``[(mesh, outline, parent_label)]`` (mesh ``(N, 4)`` rungs, outline the
@@ -510,8 +519,8 @@ def meshes_from_masks(masks) -> tuple:
 
         is_split = len(sub_masks) > 1
         for sub in sub_masks:
-            mesh, model, box = build_capsule(sub, offset_x=c0, offset_y=r0,
-                                             global_axis=None if is_split else global_axis)
+            mesh, model, box = _capsule(sub, offset_x=c0, offset_y=r0,
+                                        global_axis=None if is_split else global_axis)
             if mesh is None:
                 failed += 1
                 continue
@@ -525,7 +534,7 @@ def meshes_from_masks(masks) -> tuple:
                     if len(sub2) > 1:
                         added = 0
                         for s2 in sub2:
-                            m2, mo2, b2 = build_capsule(s2, offset_x=c0, offset_y=r0)
+                            m2, mo2, b2 = _capsule(s2, offset_x=c0, offset_y=r0)
                             if m2 is not None and _valid(m2):
                                 cells.append((m2, mo2, cid))
                                 added += 1

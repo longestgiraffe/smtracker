@@ -74,6 +74,7 @@ __all__ = [
     "radius_words",
     "CANONICAL_COLUMNS",
     "CANONICAL_EXTRA_COLUMNS",
+    "WHOLE_PIXEL_COLUMN",
     "LOC_SIGMA_COLUMN",
     "to_canonical",
     "track_table",
@@ -112,7 +113,20 @@ LOC_SIGMA_COLUMN = "loc_sigma_um"
 #: frame interval. Always present, so a consumer never has to ask whether the
 #: project happens to be uniform: on a mixed project it is the movie's own tau, and
 #: `params.tau_s` would have raised. Then each spot's precision, where the tracker recorded one.
-CANONICAL_EXTRA_COLUMNS = ["tau_s", LOC_SIGMA_COLUMN]
+#: A SPOT WITHOUT A SUB-PIXEL POSITION (1 Dec 2026): both coordinates a whole number of pixels, in a condition whose
+#: other spots are not. TrackMate writes one wherever its sub-pixel fit has no neighbours to use, mostly at the image's
+#: edge (0.3 % of one Nikon 2 condition's spots, 86 % of those at the edge). A jump between two such spots can be
+#: exactly 0 without a molecule at rest, so `observables.squared_displacements` leaves that jump out; 14 of them in
+#: 55,749 made `sqd.zero_jumps` count an immobile population of 0.03 % in the slow population's place. Decided HERE, once
+#: per condition, on the raw pixels, so a subset (a cell at the edge) keeps its condition's answer. ONLY A SMALL SHARE: a
+#: failed sub-pixel fit is rare (0.1 to 0.6 % of the spots in real TrackMate conditions). Where one spot in twenty or more
+#: is on whole pixels none is flagged: a tracker without sub-pixel localisation (the lattice `sqd.zero_jumps` tests for),
+#: or a simulation whose molecules at rest were put on whole pixels (a test's truth condition, 37 %), whose zeros are
+#: real. The column is there only where a spot is flagged.
+WHOLE_PIXEL_COLUMN = "whole_pixel"
+WHOLE_PIXEL_MINORITY = 0.05
+WHOLE_PIXEL_TOLERANCE_PX = 1e-6
+CANONICAL_EXTRA_COLUMNS = ["tau_s", LOC_SIGMA_COLUMN, WHOLE_PIXEL_COLUMN]
 
 #: Keep tracks with at least this many localizations (4 steps): u-track's ``minTrackLen``, which the legacy analysis
 #: relied on.
@@ -669,6 +683,9 @@ def to_canonical(
         sy = pd.to_numeric(df["dy"], errors="coerce").to_numpy(dtype=float)
         sigma = ((sx ** 2 + sy ** 2) / 2.0) ** 0.5 * params.um_per_pixel
         out[LOC_SIGMA_COLUMN] = pd.Series(sigma, index=out.index).where(lambda s: s > 0)
+    whole = _whole_pixel_minority(df)
+    if whole.any():
+        out[WHOLE_PIXEL_COLUMN] = whole.to_numpy()
 
     dup = out.duplicated(["uid", "frame"])
     if dup.any():
@@ -720,6 +737,17 @@ def to_canonical(
     return out[cols].sort_values(["uid", "frame"], kind="stable").reset_index(
         drop=True
     )
+
+
+def _whole_pixel_minority(raw: pd.DataFrame) -> pd.Series:
+    """Which rows of the raw table (pixels) are spots without a sub-pixel position (`WHOLE_PIXEL_COLUMN`)."""
+    x, y = raw["x"].astype(float), raw["y"].astype(float)
+    whole = (((x - x.round()).abs() < WHOLE_PIXEL_TOLERANCE_PX)
+             & ((y - y.round()).abs() < WHOLE_PIXEL_TOLERANCE_PX))
+    if not whole.any():
+        return whole
+    share = whole.groupby(raw["condition"].to_numpy()).transform("mean")
+    return whole & (share < WHOLE_PIXEL_MINORITY)
 
 
 def track_table(canonical: pd.DataFrame) -> pd.DataFrame:

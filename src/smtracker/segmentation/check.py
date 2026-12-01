@@ -45,6 +45,10 @@ def engines_report() -> list:
             usable, device, gib = False, f"{type(exc).__name__}: {exc}", 0.0
         lines.append(f"cuda: built for {cuda or 'no CUDA'}; available {usable}; device {device}"
                      + (f"; {gib:.1f} GB" if usable else ""))
+        if usable:
+            fits, why = backends.gpu_usable()
+            if not fits:
+                lines.append(f"gpu: not usable: {why}")
     version = backends.cellpose_version()
     lines.append(f"cellpose: {version or 'not part of this build'}"
                  + ("" if not version or backends.cellpose_importable()
@@ -65,7 +69,7 @@ def segment_check(image, model: str = "cpsam", *, use_gpu: bool = True, out=None
     import tifffile
 
     from . import backends
-    from .segment import SegmentationError, config_for, prepare_model, segment_field
+    from .segment import SegmentationError, config_for, needs_cpsam, prepare_model, segment_field
 
     for line in engines_report():
         say(line)
@@ -77,7 +81,7 @@ def segment_check(image, model: str = "cpsam", *, use_gpu: bool = True, out=None
     if pixels.ndim != 2:
         say(f"{image.name}: expected one 2-D image, got shape {pixels.shape}")
         return 1
-    role = "phase" if model in ("cpsam",) or "phase" in model else "sum"
+    role = "phase" if needs_cpsam(model) or "phase" in model else "sum"
     try:
         cfg = config_for(model, (role,), use_gpu=bool(use_gpu))
         prepare_model(cfg, on_status=say)

@@ -57,11 +57,39 @@ Name: "fiji"; Description: "Fiji with TrackMate, for tracking: open its download
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\SMTracker"; Filename: "{app}\smtracker.exe"
-Name: "{autoprograms}\SMTracker (with console)"; Filename: "{app}\smtracker-console.exe"
-Name: "{autodesktop}\SMTracker"; Filename: "{app}\smtracker.exe"; Tasks: desktopicon
+; "SMTracker 3" (1 Dec 2026): on a computer with SMTracker 2.0 the Start menu showed two entries "SMTracker"
+Name: "{autoprograms}\SMTracker 3"; Filename: "{app}\smtracker.exe"
+Name: "{autoprograms}\SMTracker 3 (with console)"; Filename: "{app}\smtracker-console.exe"
+Name: "{autodesktop}\SMTracker 3"; Filename: "{app}\smtracker.exe"; Tasks: desktopicon
+
+[InstallDelete]
+; the entries 3.0.0 made, in this user's own Start menu and desktop only. SMTracker 2.0's entry is in the Start menu of
+; ALL users ({commonprograms}) and is not touched: this setup never runs for all users (PrivilegesRequired=lowest)
+Type: files; Name: "{userprograms}\SMTracker.lnk"; Check: LinkIsOurs(ExpandConstant('{userprograms}\SMTracker.lnk'))
+Type: files; Name: "{userprograms}\SMTracker (with console).lnk"
+Type: files; Name: "{userdesktop}\SMTracker.lnk"; Check: LinkIsOurs(ExpandConstant('{userdesktop}\SMTracker.lnk'))
 
 [Run]
 Filename: "{cmd}"; Parameters: "/c """"{app}\smtracker-console.exe"" --segmentation-pack install & echo. & pause"""; StatusMsg: "Downloading the segmentation pack (a console window shows the progress)..."; Tasks: segpack; Flags: waituntilterminated
 Filename: "{#FijiUrl}"; Tasks: fiji; Flags: shellexec nowait
 Filename: "{app}\smtracker.exe"; Description: "Start SMTracker"; Flags: postinstall nowait skipifsilent
+
+[Code]
+// A shortcut named "SMTracker" is 3.0.0's own when it points at a smtracker.exe with smtracker-console.exe beside it.
+// The name alone does not tell: SMTracker 2.0's program is an SMTracker.exe too.
+function LinkIsOurs(Link: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+begin
+  Result := False;
+  if not FileExists(Link) then
+    Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    Result := (CompareText(ExtractFileName(Shortcut.TargetPath), 'smtracker.exe') = 0)
+      and FileExists(ExtractFilePath(Shortcut.TargetPath) + 'smtracker-console.exe');
+  except
+    Result := False;
+  end;
+end;

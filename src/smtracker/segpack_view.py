@@ -27,6 +27,7 @@ WHY_NOT_NOW = "Press No to go on without them. You can open this again from Segm
 
 _TITLES = {
     "cuda": "With GPU support (CUDA)",
+    "cuda13": "With GPU support (CUDA 13)",
     "cpu": "CPU only",
     "default": "For this Mac (uses its GPU)",
 }
@@ -39,9 +40,14 @@ def flavour_title(flavour: str) -> str:
 def flavour_rows(gpu=None, platform: str | None = None, spec=None) -> list:
     """One dict per choice, the recommended one first: ``flavour``, ``title``, ``download``, ``installed`` (bytes),
     ``words`` (the line under the title), ``recommended`` (bool), ``reason`` (for the recommended one)."""
+    gpu = segpack.detect_gpu() if gpu is None else gpu
     chosen, reason = segpack.recommend(gpu)
+    # ONE CUDA BUILD FITS A CARD (`segpack.gpu_flavour`), so the other one is not a choice here
+    other = {segpack.CUDA, segpack.CUDA13} - {segpack.gpu_flavour(gpu)}
     rows = []
     for flavour in segpack.flavours(platform, spec):
+        if flavour in other:
+            continue
         download, installed = segpack.totals(flavour, platform, spec)
         rows.append({
             "flavour": flavour, "title": flavour_title(flavour), "download": download, "installed": installed,
@@ -49,6 +55,17 @@ def flavour_rows(gpu=None, platform: str | None = None, spec=None) -> list:
             "recommended": flavour == chosen, "reason": reason if flavour == chosen else ""})
     rows.sort(key=lambda r: not r["recommended"])
     return rows
+
+
+def wrong_card_words(flavour: str, gpu=None) -> str:
+    """What to say of an installed pack whose PyTorch holds no code for this computer's card, "" where it fits."""
+    if flavour not in (segpack.CUDA, segpack.CUDA13):
+        return ""
+    gpu = segpack.detect_gpu() if gpu is None else gpu
+    if not gpu.present or not gpu.architecture or segpack.gpu_flavour(gpu) == flavour:
+        return ""
+    return (f"It has no code for this computer's graphics card ({gpu.name}), so segmenting runs on the CPU. Remove it and "
+            f"download the pack again to use the card: {flavour_title(segpack.gpu_flavour(gpu))}.")
 
 
 def folder_check(flavour: str, folder, platform: str | None = None, spec=None) -> tuple:
@@ -136,6 +153,12 @@ def _flavour(flavour, say) -> str:
         if flavour not in segpack.flavours():
             raise segpack.SegPackError(f"there is no {flavour!r} pack on this computer; the choices are "
                                        f"{', '.join(segpack.flavours())}.")
+        # ``--cuda`` asks for the GPU build: the one for this computer's card
+        if flavour == segpack.CUDA and segpack.CUDA13 in segpack.flavours():
+            gpu = segpack.detect_gpu()
+            if gpu.present and segpack.gpu_flavour(gpu) == segpack.CUDA13:
+                say(f"flavour: {segpack.CUDA13} (the CUDA build for {gpu.name})")
+                return segpack.CUDA13
         return flavour
     chosen, reason = segpack.recommend()
     say(f"flavour: {chosen} ({reason})")
@@ -147,7 +170,8 @@ def _cli(action, rest, flavour, folder, say) -> int:
         key = segpack.platform_key()
         say(f"platform: {key or 'none pinned for this computer'}; pack version {segpack.PACK_VERSION}")
         gpu = segpack.detect_gpu()
-        say("gpu: " + (f"{gpu.name}, {gpu.memory_mb} MB, driver {gpu.driver}" if gpu.present else f"none ({gpu.note})"))
+        say("gpu: " + (f"{gpu.name}, {gpu.memory_mb} MB, driver {gpu.driver}, architecture {gpu.compute_cap or 'unknown'}"
+                       if gpu.present else f"none ({gpu.note})"))
         if key:
             chosen, reason = segpack.recommend(gpu)
             say(f"recommended: {chosen}. {reason}")
@@ -160,6 +184,8 @@ def _cli(action, rest, flavour, folder, say) -> int:
         say(f"{'remembered' if remembered and Path(remembered['folder']) == target else 'folder'}: {st.words()}")
         if st.packages:
             say("packages: " + ", ".join(st.packages))
+        if st.state == "installed" and wrong_card_words(st.flavour, gpu):
+            say(wrong_card_words(st.flavour, gpu))
         return 0 if st.state in ("installed", "absent") else 1
     if action == "list":
         chosen = _flavour(flavour, say)

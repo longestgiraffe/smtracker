@@ -22,7 +22,9 @@ administrator rights, and offers the segmentation pack (PyTorch and Cellpose, do
 download page. A zip of the same program is there for computers where nothing may be installed. The program is not
 signed, so Windows first says "Windows protected your PC": choose More info, then Run anyway.
 
-**macOS**: build it on the Mac from source (below) until a disk image is published.
+**macOS** (Apple silicon, macOS 12.3 or later): the package `SMTracker-<version>-<commit>-macos-arm64.pkg` on the same
+page. It is not signed with an Apple Developer ID, so macOS first refuses it: System Settings, Privacy & Security, Open
+Anyway.
 
 Once installed, SMTracker looks for a newer release once a day and asks before it installs anything. Options turns
 the check off.

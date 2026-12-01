@@ -37,6 +37,9 @@ Invariants
 - ``lag_frames >= 1``.
 - Fails loud if no pair survives: an empty observable is never a valid result.
 - Grouping columns ride along, so fits can aggregate per condition/day/cell.
+- A jump of length EXACTLY 0 between two spots without a sub-pixel position (`canonical.WHOLE_PIXEL_COLUMN`) is not a
+  measured jump and is left out (1 Dec 2026), counted in ``.attrs["whole_pixel_zeros"]``; `sqd` says it. Kept in, it
+  reads as a molecule at rest (`sqd.zero_jumps`). Not under ``pairing="row"``, which reproduces the legacy MATLAB.
 
 Lags 1-4 together (v2's "1-4 together", 17 Oct 2026)
 ----------------------------------------------------
@@ -55,7 +58,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .canonical import CANONICAL_COLUMNS, LOC_SIGMA_COLUMN, CanonicalError
+from .canonical import CANONICAL_COLUMNS, LOC_SIGMA_COLUMN, WHOLE_PIXEL_COLUMN, CanonicalError
 
 __all__ = [
     "ObservableError",
@@ -151,9 +154,16 @@ def squared_displacements(
     df = shifted["frame"] - frames["frame"]
 
     valid = shifted["frame"].notna()
+    unmeasured = 0
     if pairing == "frame":
         # Only true n-frame steps; a bridged gap is not a single step.
         valid &= df == lag_frames
+        if WHOLE_PIXEL_COLUMN in frames.columns:
+            start = frames[WHOLE_PIXEL_COLUMN].eq(True)
+            end = grouped[WHOLE_PIXEL_COLUMN].shift(-lag_frames).eq(True)
+            zero = valid & start & end & (dx == 0) & (dy == 0)
+            unmeasured = int(zero.sum())
+            valid &= ~zero
 
     out = pd.DataFrame(
         {
@@ -205,6 +215,8 @@ def squared_displacements(
     out.attrs["tau_s"] = tau_s
     out.attrs["lag_time_s"] = lag_frames * tau_s
     out.attrs["pairing"] = pairing
+    if unmeasured:
+        out.attrs["whole_pixel_zeros"] = unmeasured
     out.attrs["step_position"] = "start"
     out.attrs["cell_coords_carried"] = list(carried)
     return out[SQD_COLUMNS + carried + sigmas]
@@ -266,7 +278,11 @@ def joint_lag_displacements(canonical: pd.DataFrame, *, lags=JOINT_LAGS, pairing
         part["sq_disp_um2"] = part["sq_disp_um2"] / n
         parts.append(part)
     tau_s = float(parts[0].attrs["tau_s"])
+    unmeasured = sum(int(part.attrs.get("whole_pixel_zeros", 0)) for part in parts)
     out = pd.concat(parts, ignore_index=True)
+    out.attrs.pop("whole_pixel_zeros", None)
+    if unmeasured:
+        out.attrs["whole_pixel_zeros"] = unmeasured
     out.attrs["tau_s"] = tau_s
     out.attrs["lag_time_s"] = tau_s
     out.attrs["joint_lags"] = lags

@@ -175,7 +175,8 @@ class PackDialog(OverlayDialog):
     def _show_status(self, st) -> None:
         self._status = st
         self.title_label.setText("Segmentation pack")
-        self.body_label.setText(st.words())
+        wrong = segpack_view.wrong_card_words(st.flavour, self._gpu) if st.state == "installed" else ""
+        self.body_label.setText(st.words() + (" " + wrong if wrong else ""))
         self.size_label.setText("Packages: " + ", ".join(st.packages) if st.packages else "")
         self._set_visible(choice_note=0, size_label=bool(st.packages), folder_label=0, space_label=0, bar=0,
                           progress_label=0, change_button=0, remove_button=1, go_button=0, no_button=1)

@@ -41,6 +41,8 @@ __all__ = [
     "RECIPES",
     "CLASSICAL",
     "CELLPOSE",
+    "CELLPOSE_RECIPES",
+    "needs_cpsam",
     "builtin_models",
     "config_for",
     "prepare_model",
@@ -76,6 +78,12 @@ CLASSICAL = {"classical_sum": (("sum",), "Classical, sum image (no GPU, no train
 #: is one click away on the Segment page.
 CELLPOSE = {"cpsam": (("phase",), "Cellpose-SAM (generalist; downloads 1.2 GB at first use)")}
 
+#: A RECIPE ON CELLPOSE-SAM's masks (`recipe_cpsam`, 1 Dec 2026): the same network, the chains it takes as one cell cut
+#: by the March pipeline's steps. Apart from `RECIPES`, whose masks are Omnipose's.
+CELLPOSE_RECIPES = {
+    "cpsam_chains": (("phase",), "Cellpose-SAM, chains cut (B. subtilis, 100 nm pixels)"),
+}
+
 RECIPES = {
     "pipeline_2026_03": (("phase",),
                          "Phase pipeline: bact_phase_omni, chains split"),
@@ -97,9 +105,16 @@ def builtin_models() -> dict:
     return out
 
 
+def needs_cpsam(model) -> bool:
+    """Whether ``model`` runs Cellpose-SAM's own network (and so its downloaded weights)."""
+    return str(model) in CELLPOSE or str(model) in CELLPOSE_RECIPES
+
+
 def _recipe_module(name: str):
     """The module holding recipe ``name``'s settings and steps."""
-    if name == "pipeline_2026_03":
+    if name == "cpsam_chains":
+        from . import recipe_cpsam as module
+    elif name == "pipeline_2026_03":
         from . import recipe_march as module
     elif name == "pipeline_v3_2026_04":
         from . import recipe_v3 as module
@@ -166,6 +181,11 @@ def config_for(model: str, channels=None, *, use_gpu: bool = False,
     if model in CELLPOSE:
         return SegmentConfig(model=model, channels=tuple(channels or CELLPOSE[model][0]),
                              omni=False, use_gpu=bool(use_gpu), niter=None)
+    if model in CELLPOSE_RECIPES:
+        recipe = _recipe_module(model)
+        return SegmentConfig(model=recipe.MODEL, channels=tuple(channels or CELLPOSE_RECIPES[model][0]),
+                             mask_threshold=recipe.MASK_THRESHOLD, flow_threshold=recipe.FLOW_THRESHOLD,
+                             omni=False, use_gpu=bool(use_gpu), niter=None, recipe=recipe.NAME)
     if model in RECIPES:
         recipe = _recipe_module(model)
         # niter left to the model, as the recipes' own calls left it: 200 (ours) gave 9 masks

@@ -1,6 +1,6 @@
 # SMTracker 3 user manual
 
-This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 30 Nov 2026 (version 6910393), copied by `scripts/manual_from_site.py`.
+This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 01 Dec 2026 (version 593cb45), copied by `scripts/manual_from_site.py`.
 
 ## 1. Get started
 
@@ -104,7 +104,7 @@ After the license, the installer offers three things, none of them ticked: a des
 
 ##### Start it
 
-Start SMTracker from the installer's last page or from the Start menu. **SMTracker (with console)** in the Start menu opens the same program with a console window beside it that shows its messages. Closing that console closes SMTracker.
+Start SMTracker from the installer's last page or from the Start menu. It is called **SMTracker 3**. **SMTracker 3 (with console)** in the Start menu opens the same program with a console window beside it that shows its messages. Closing that console closes SMTracker.
 
 ##### Check that it opened
 
@@ -197,7 +197,7 @@ Each u-track session holds its own MATLAB, which takes up to about 1.5 GB of mem
 SMTracker comes with the classical segmenter, which is fast but weaker on some data, and with **Edit outlines** to draw and correct outlines by hand. Segmenting with the Cellpose-SAM model, and training your own, need PyTorch and Cellpose. They're not part of the program, so most people never download them; SMTracker downloads them for you the first time you want them.
 
 1. In the **Cell outlines** window, click **Get segmentation models…** on **Segment**, or **Segmentation pack** in the header.
-2. Choose *With GPU support (CUDA)* for an NVIDIA graphics card (2.5 GB to download, 4.1 GB on disk), or *CPU only* (0.2 GB and 0.7 GB). SMTracker picks the one that fits this computer and says why.
+2. Choose *With GPU support (CUDA)* for an NVIDIA graphics card (2.5 GB to download, 4.1 GB on disk; for the RTX 50 series it is *CUDA 13*, 1.9 GB and 2.9 GB, and needs NVIDIA driver 580 or newer), or *CPU only* (0.2 GB and 0.7 GB). SMTracker picks the one that fits this computer and says why.
 3. Pick a folder, then click **Download**. If the program's drive is too small, SMTracker proposes the next drive with room. Click **No** to go on without them.
 
 The files come from pytorch.org and pypi.org, and each one is checked against a fixed checksum before it's used. Cellpose-SAM's own model (1.2 GB) downloads the first time you segment with it. On a GeForce GTX 1650, Cellpose-SAM outlined a field in 1.5 s; on a laptop's processor alone, in about 3.5 minutes.
@@ -1588,6 +1588,7 @@ To stop, click **Stop after this field**. The field in hand finishes, so no outl
 | *Phase pipeline: bact_phase_omni, chains split (reads phase)* | The phase model with extra steps that split constrictions and chains of cells. |
 | *Sum-image pipeline: bact_fluor_omni, chains split (reads sum)* | The same for the projection. |
 | *Cellpose-SAM (generalist; downloads 1.2 GB at first use)* | The phase-contrast snapshots. A general model, not trained on bacteria in particular. Needs the [segmentation pack](#install-and-open-smtracker). |
+| *Cellpose-SAM, chains cut (B. subtilis, 100 nm pixels)* | The same, for cells that grow in chains: Cellpose-SAM takes a chain as one cell, and this model cuts it into cells. Its sizes are in pixels, for about 100 nm per pixel; with other pixel sizes use the plain model. Check the cuts in [Edit outlines](#edit-outlines). |
 | *Classical, sum image (no GPU, no training)* | A fast threshold-and-shape segmenter on the projection, weaker on some data. Tune it on [Classical settings](#classical-settings). |
 | *your model (trained, reads …)* | A model you made on [Train a model](#train-a-model). It reads the images it was trained on. |
 
@@ -2572,7 +2573,7 @@ Best stops at 3 populations unless you allow 4; when it reaches that limit, the 
 
 ##### Exact-zero jumps
 
-A simulation's true positions put a bound molecule's steps at exactly 0. These steps form their own population, with D 0 and a fraction equal to their share. The other populations are fitted to the moving jumps. (Where the positions sit on whole pixels, or fewer than 20 jumps move, the zeros stay ordinary jumps, and the note says why.) The number of populations you choose is the total, so 3 reads bound, intermediate and free, and 1 is refused. The bubble sits at a tick labeled **0**, and **Check the fit** gives the number of zero jumps. Forcing one D across such a condition and a measured one is flagged, because the measured condition's slowest population is then empty by construction.
+A simulation's true positions put a bound molecule's steps at exactly 0. These steps form their own population, with D 0 and a fraction equal to their share. The other populations are fitted to the moving jumps. (Where the positions sit on whole pixels, or fewer than 20 jumps move, the zeros stay ordinary jumps, and the note says why.) A jump of exactly 0 between two spots without a sub-pixel position, as TrackMate writes at the edge of an image, is left out, and the note says how many were. The number of populations you choose is the total, so 3 reads bound, intermediate and free, and 1 is refused. The bubble sits at a tick labeled **0**, and **Check the fit** gives the number of zero jumps. Forcing one D across such a condition and a measured one is flagged, because the measured condition's slowest population is then empty by construction.
 
 #### The card's tools
 
@@ -3376,6 +3377,17 @@ Every refusal names what is missing, in the window that refuses. The wording in 
 ### Changelog
 
 *What changed in each version of SMTracker.*
+
+#### SMTracker 3.0.1
+
+*Released in December 2026.* [Download](https://github.com/longestgiraffe/smtracker/releases/tag/v3.0.1)
+
+- **Fixed: a fraction of about 0 % for the slowest population, with TrackMate data.** TrackMate finds no sub-pixel position for some spots, mostly at the edge of the image, and writes whole pixels for them. A molecule that stays at such a spot makes jumps of exactly 0. SMTracker 3.0.0 counted even a few of these jumps as a population of molecules at rest, in place of the slow population. They are now left out, and the figure's note says how many ([Exact-zero jumps](#sqd-populations)).
+  - Affected in 3.0.0: the SQD section, Jump distances and SQD maps, for conditions tracked with TrackMate whose note says that jumps are exactly zero and form an immobile population. Two populations then read D 0 with about 0 %, and one population or a fit per spot was refused. Apparent diffusion was affected only where a whole track stayed at such a spot. Run these conditions again with 3.0.1.
+  - Not affected: tracks from u-track, and the hidden Markov model.
+- **Fixed: Cellpose-SAM stopped on RTX 50 graphics cards** with "no kernel image is available for execution on the device". The segmentation pack had no code for these cards. There is now a pack for them (CUDA 13), which SMTracker picks by itself: open *Segmentation pack*, remove the old one and download it again. Where a pack doesn't fit the card, segmenting runs on the CPU and the reason is shown.
+- **New: Cellpose-SAM with chains cut into cells.** Cellpose-SAM takes a chain of cells as one cell. The new model *Cellpose-SAM, chains cut* cuts its outlines at constrictions and cuts long ones into cells ([Which model](#segment)).
+- The Start menu entry is now **SMTracker 3**, so that it is not confused with SMTracker 2.0.
 
 #### SMTracker 3.0.0
 

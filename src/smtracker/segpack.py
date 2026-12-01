@@ -76,8 +76,16 @@ _ALLOW_FILE_URLS = False
 #: An environment switch that offers the pack from a source run too (testing the window).
 OFFER_ENV = "SMTRACKER_OFFER_SEGPACK"
 
-#: What a CUDA 12.6 build asks of the NVIDIA driver on Windows (minor-version compatibility from 527.41).
+#: What each CUDA build asks of the NVIDIA driver on Windows: CUDA 12.6 from 527.41 (minor-version compatibility), CUDA
+#: 13.0 from 580.
 MIN_CUDA_DRIVER = 528.0
+MIN_CUDA13_DRIVER = 580.0
+#: THE CARDS (1 Dec 2026, found on a lab PC with a new card: "no kernel image is available for execution on the device").
+#: A PyTorch build holds code for some GPU architectures only: 2.13.0+cu126 for 5.0 to 9.0 (up to the RTX 40 series),
+#: 2.13.0+cu130 for 7.5 to 12.0. A card whose architecture is 10.0 or newer (the RTX 50 series is 12.0) needs the second,
+#: a card older than 7.5 the first. One CUDA flavour fits a card, so one is offered beside the CPU build.
+CUDA, CUDA13 = "cuda", "cuda13"
+CUDA13_FROM = 10.0
 
 _dll_handles: list = []                                   # kept so the added DLL directory stays added
 
@@ -188,11 +196,21 @@ class GpuInfo:
     memory_mb: int = 0
     driver: str = ""
     note: str = ""
+    #: the GPU architecture as nvidia-smi names it (``compute_cap``: "7.5", "12.0"); "" where it does not say
+    compute_cap: str = ""
 
     @property
     def driver_number(self) -> float:
         try:
             return float(self.driver)
+        except ValueError:
+            return 0.0
+
+    @property
+    def architecture(self) -> float:
+        """``compute_cap`` as a number, 0.0 where unknown."""
+        try:
+            return float(self.compute_cap)
         except ValueError:
             return 0.0
 
@@ -213,42 +231,56 @@ def detect_gpu() -> GpuInfo:
     """An NVIDIA GPU and its driver, asked of ``nvidia-smi`` (installed with the driver). Never raises: what could not be
     asked is said in ``note``. No NVIDIA GPU (or a Mac) is ``present=False``."""
     if sys.platform == "darwin":
-        return GpuInfo(False, note="Apple silicon uses its own GPU (MPS) with the one pack built for it.")
+        return GpuInfo(False, note="On a Mac there is one build, and segmenting runs on the processor.")
     tool = _nvidia_smi()
     if tool is None:
         return GpuInfo(False, note="no NVIDIA driver was found (nvidia-smi is not installed).")
-    try:
-        out = subprocess.run(
-            [tool, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=15,
-            creationflags=NO_WINDOW)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return GpuInfo(False, note=f"nvidia-smi could not be run ({type(exc).__name__}: {exc}).")
-    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    # the architecture is asked too; a driver old enough not to know that field refuses the whole question
+    for fields in ("name,memory.total,driver_version,compute_cap", "name,memory.total,driver_version"):
+        try:
+            out = subprocess.run(
+                [tool, f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=15,
+                creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return GpuInfo(False, note=f"nvidia-smi could not be run ({type(exc).__name__}: {exc}).")
+        lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+        if out.returncode == 0 and lines:
+            break
     if out.returncode != 0 or not lines:
         return GpuInfo(False, note=f"nvidia-smi answered no GPU (exit {out.returncode}: "
                                    f"{(out.stderr or out.stdout).strip()[:160]}).")
-    name, memory, driver = [part.strip() for part in lines[0].split(",")[:3]]
+    parts = [part.strip() for part in lines[0].split(",")]
+    name, memory, driver = parts[:3]
     try:
         mb = int(float(memory))
     except ValueError:
         mb = 0
-    return GpuInfo(True, name, mb, driver)
+    return GpuInfo(True, name, mb, driver, compute_cap=parts[3] if len(parts) > 3 else "")
+
+
+def gpu_flavour(gpu: GpuInfo) -> str:
+    """The CUDA flavour whose PyTorch holds code for ``gpu`` (`CUDA13_FROM`); the older one where the architecture is
+    not known, as before 1 Dec 2026."""
+    return CUDA13 if gpu.architecture >= CUDA13_FROM else CUDA
 
 
 def recommend(gpu: GpuInfo | None = None) -> tuple:
     """``(flavour, reason)``: the CUDA build where an NVIDIA GPU with a recent enough driver is present, else the CPU
     build. On an Apple-silicon Mac the one build. The reason is a sentence for the dialog."""
     if sys.platform == "darwin":
-        return "default", "This Mac's own GPU is used by the build made for it."
+        return "default", "There is one build for Macs. Segmenting runs on the processor (CPU)."
     gpu = detect_gpu() if gpu is None else gpu
     if not gpu.present:
         return "cpu", "No NVIDIA GPU was found, so the CPU build is the one to use. " + gpu.note
     memory = f"{gpu.memory_mb / 1024:.1f} GB" if gpu.memory_mb else "memory unknown"
-    if gpu.driver_number and gpu.driver_number < MIN_CUDA_DRIVER:
-        return "cpu", (f"{gpu.name} ({memory}) is present, but its driver ({gpu.driver}) is older than {MIN_CUDA_DRIVER:.0f}, "
-                       f"which the CUDA build needs. Update the NVIDIA driver to use the GPU, or use the CPU build.")
-    return "cuda", f"{gpu.name} ({memory}, driver {gpu.driver}) was found, so the CUDA build can use it."
+    flavour = gpu_flavour(gpu)
+    oldest = MIN_CUDA13_DRIVER if flavour == CUDA13 else MIN_CUDA_DRIVER
+    if gpu.driver_number and gpu.driver_number < oldest:
+        return "cpu", (f"{gpu.name} ({memory}) is present, but its driver ({gpu.driver}) is older than {oldest:.0f}, "
+                       f"which the CUDA build for this card needs. Update the NVIDIA driver to use the GPU, or use the CPU "
+                       f"build.")
+    return flavour, f"{gpu.name} ({memory}, driver {gpu.driver}) was found, so the CUDA build can use it."
 
 
 def default_folder(flavour: str) -> Path:

@@ -122,6 +122,13 @@ moving molecule's jump exactly 0. On a lattice the zeros are KEPT in the fit as 
 ruling, slow and with the slowest D on the fitter's floor) and the note says why. Fewer than
 `ZERO_TEST_MIN_MOVING` moving jumps cannot be tested and are kept the same way.
 
+A SPOT WITHOUT A SUB-PIXEL POSITION (1 Dec 2026). The lattice test reads the whole data set, and a data set can be
+continuous but for a few spots: TrackMate finds no sub-pixel position for some (mostly at the image's edge) and writes
+whole pixels. A jump of exactly 0 between two of those never reaches a fit (`observables.squared_displacements` leaves
+it out; the spots are flagged per condition in `canonical.to_canonical`), and the note says how many were left out.
+Found on one condition: 14 such jumps in 55,749 were the "immobile population", 0.03 %, so a fit of two populations
+returned 0 % slow and one population for all the rest.
+
 NO FLOOR (ruled 4 Nov 2026, the same day as a 1 % floor, which was withdrawn): ANY exact zeros that pass the
 guard above form the counted immobile population, however few. Below 1 % the zeros had stayed in the fit, and a
 three-population mle fit then invented a population at the D floor (about 1e-4) holding the same 0.6-1 % anyway,
@@ -571,6 +578,21 @@ def zero_jumps(values, weights=None, lags=None, *, weighting: str = "step",
             f"({words['lattice']}, as coordinates in whole pixels give), so a zero "
             f"may be {words['rounded']} rather than a molecule at rest. {words['lattice_cost']}"))
     return ZeroJumps(n_zero, n, share, True, None, weighting, _immobile_note(counted, n - n_zero, noun))
+
+
+def _with_left_out(zeros: "ZeroJumps | None", left_out: int, n_jumps: int, weighting: str) -> "ZeroJumps | None":
+    """``zeros`` with the jumps of exactly 0 that never reached the fit said (`observables.squared_displacements`:
+    between two spots without a sub-pixel position)."""
+    if not left_out:
+        return zeros
+    words = (f"{left_out} jump{'s' if left_out != 1 else ''} of length exactly 0 between two spots on whole pixels "
+             f"{'were' if left_out != 1 else 'was'} left out of {n_jumps + left_out} jumps: the tracker found no "
+             f"sub-pixel position for those spots (mostly at the image's edge), so they are not molecules at rest.")
+    if zeros is None:
+        return ZeroJumps(left_out, n_jumps + left_out, 0.0, False, None, weighting, words)
+    from dataclasses import replace
+
+    return replace(zeros, note=f"{zeros.note} {words}")
 
 
 def _immobile_note(counted: str, n_moving: int, noun: str = "jump") -> str:
@@ -1068,6 +1090,8 @@ def _plan_fit(squared_displacements, *, n_pop, tau_lag_s, method, weighting, sta
     # other n_pop - 1 are fitted to the moving jumps, everything below on those alone.
     zeros = zero_jumps(values, weights, lags, weighting=weighting, rule=zero_rule)
     immobile_ll, n_eff_all = 0.0, 0.0
+    attrs = getattr(squared_displacements, "attrs", None) or {}
+    zeros = _with_left_out(zeros, int(attrs.get("whole_pixel_zeros", 0)), len(values), weighting)
     if noise is not None and zeros is not None and zeros.immobile:
         raise SQDError(f"per-spot precision is not combined with an immobile population of exact-zero jumps "
                        f"({zeros.note}): a jump of exactly 0 has no localisation error to model.")

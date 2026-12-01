@@ -890,9 +890,9 @@ class OutlinesWindow(QMainWindow):
         from where and to where, and go on only on a yes. Asked once per session; where they are already here
         nothing is asked."""
         from ...segmentation import backends
-        from ...segmentation.segment import CELLPOSE
+        from ...segmentation.segment import needs_cpsam
 
-        if str(model) not in CELLPOSE or backends.cpsam_downloaded() or self._download_ok:
+        if not needs_cpsam(model) or backends.cpsam_downloaded() or self._download_ok:
             return True
         folder = backends.cellpose_model_dir()
         box = QMessageBox(self)

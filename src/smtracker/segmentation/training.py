@@ -902,6 +902,9 @@ def training_runtime_available(backend: str | None = None) -> tuple:
         return False, ("torch is a CUDA build but no device is visible (check the driver, or "
                        "whether another program is using the GPU). Fine-tuning on CPU is "
                        "impractically slow; export the training set instead.")
+    usable, why = backends.gpu_usable()
+    if not usable:
+        return False, f"{why} Fine-tuning on CPU is impractically slow; export the training set instead."
     return True, ""
 
 

@@ -152,7 +152,9 @@ __all__ = [
 #:     2026): a v22 entry holds a TrackMate condition with no radius, so no ceiling and no crowding check.
 #:   * 24: a u-track condition carries each spot's own precision (`canonical.LOC_SIGMA_COLUMN`, 6 Nov 2026, the
 #:     per-spot precision fit): a v23 entry has no such column, and the per-spot fit would refuse a project that has one.
-CANONICAL_CACHE_VERSION = 24
+#:   * 25: a spot without a sub-pixel position is flagged (`canonical.WHOLE_PIXEL_COLUMN`, 1 Dec 2026): a v24 entry of
+#:     a TrackMate condition has no flag, and a few exact zeros between such spots are an "immobile population" again.
+CANONICAL_CACHE_VERSION = 25
 
 
 def _canonical_cache_key(available, *, day_maps, localization_precision_nm,

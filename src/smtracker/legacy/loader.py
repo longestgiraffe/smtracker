@@ -23,7 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ..canonical import to_canonical
+from ..canonical import WHOLE_PIXEL_COLUMN, to_canonical
 from ..grouping import (UTRACK_GLOB, day_map_from_series_blocks,
                         discover_utrack_project, load_utrack_project)
 from ..cellmesh import assign_cells, read_project_cell_meshes
@@ -105,7 +105,9 @@ def load_legacy_condition(condition_root, *, condition: str, min_localisations: 
            "u-track already applies minTrackLen 5, so this is expected to be a no-op "
            "on this data and is kept as a stated safety net")
 
-    steps = squared_displacements(long_enough, lag_frames=lag_frames)
+    # every jump, as 2.0 had them: a zero between two whole-pixel spots too (`canonical.WHOLE_PIXEL_COLUMN`)
+    steps = squared_displacements(long_enough.drop(columns=WHOLE_PIXEL_COLUMN, errors="ignore"),
+                                  lag_frames=lag_frames)
     column = "sq_disp_um2" if "sq_disp_um2" in steps.columns else steps.columns[-1]
 
     per_day = {}

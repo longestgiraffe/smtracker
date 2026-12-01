@@ -151,9 +151,10 @@ def version_text() -> str:
         lines.append(f"commit {info.get('commit')} of {info.get('commit_date', '?')}, "
                      f"branch {info.get('branch', '?')}, version {info.get('version', '?')}")
         if info.get("variant"):
-            lines.append(f"variant: {info['variant']}"
-                         + (" (the classical segmenter only; no torch)" if info["variant"] == "lite"
-                            else " (with Cellpose 4 and CUDA torch; Cellpose-SAM downloads at first use)"
+            # the shipped build is the ONE build and names no variant (`_stamped`), so it says what it segments with
+            lines.append("segmentation: the classical segmenter; PyTorch and Cellpose-SAM on request"
+                         if info["variant"] == "lite" else f"variant: {info['variant']}"
+                         + (" (with Cellpose 4 and CUDA torch; Cellpose-SAM downloads at first use)"
                             if info["variant"] == "normal" else ""))
         if info.get("dirty"):
             lines.append("built from a tree with uncommitted edits to src/ or packaging/")

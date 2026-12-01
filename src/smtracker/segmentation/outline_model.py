@@ -78,13 +78,13 @@ def models() -> list:
     classic window used. A saved model is listed where an engine that can run it is installed (its base
     model names the engine; one whose base says nothing is listed when either engine is)."""
     from . import backends
-    from .segment import CELLPOSE, CLASSICAL, PRETRAINED, RECIPES
+    from .segment import CELLPOSE, CELLPOSE_RECIPES, CLASSICAL, PRETRAINED, RECIPES
 
     have = set(backends.available_backends())
     out = []
     if backends.CELLPOSE_BACKEND in have:
         out += [(name, tuple(roles), f"{words} (reads {'+'.join(roles)})")
-                for name, (roles, words) in CELLPOSE.items()]
+                for name, (roles, words) in {**CELLPOSE, **CELLPOSE_RECIPES}.items()]
     if backends.OMNIPOSE_BACKEND in have:
         out += [(name, tuple(roles), f"{name} (reads {'+'.join(roles)})")
                 for name, roles in PRETRAINED.items()]
@@ -129,13 +129,13 @@ def can_run(model) -> bool:
     saved-model record that names it, else by whether any model engine is here (a run refuses by name when the file
     is the other engine's)."""
     from . import backends
-    from .segment import CELLPOSE, CLASSICAL, PRETRAINED, RECIPES
+    from .segment import CLASSICAL, PRETRAINED, RECIPES, needs_cpsam
 
     have = set(backends.available_backends())
     model = str(model)
     if model in CLASSICAL:
         return True
-    if model in CELLPOSE:
+    if needs_cpsam(model):
         return backends.CELLPOSE_BACKEND in have
     if model in PRETRAINED or model in RECIPES:
         return backends.OMNIPOSE_BACKEND in have
@@ -166,12 +166,12 @@ def saved_engine(saved):
     """The engine a saved model runs on, from the base it was fine-tuned from (the name, never the file:
     a listing reads no weights); ``None`` where the record does not say."""
     from . import backends
-    from .segment import CELLPOSE, PRETRAINED, RECIPES
+    from .segment import PRETRAINED, RECIPES, needs_cpsam
 
     if getattr(saved, "engine", ""):
         return str(saved.engine)
     base = str(saved.base_model or "")
-    if base in CELLPOSE:
+    if needs_cpsam(base):
         return backends.CELLPOSE_BACKEND
     if base in PRETRAINED or base in RECIPES:
         return backends.OMNIPOSE_BACKEND

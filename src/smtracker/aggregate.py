@@ -88,6 +88,7 @@ from .sqd import (
     _log_likelihood,
     _pack,
     _unpack,
+    _with_left_out,
     ecdf_r_squared,
     fit_sqd,
     with_immobile,
@@ -350,10 +351,12 @@ def joint_zero_jumps(observable, weighting: str = "step"):
     The ONE place the joint fit (`fit_simultaneous`) and the comparison's payloads (`comparison._global_zero_jumps`,
     which carries it so the Whole data set bubbles say the note the other scopes say) make it."""
     values = observable["sq_disp_um2"].to_numpy(float)
-    if not (values == 0).any():
-        return None
-    return zero_jumps(values, displacement_weights(observable, weighting), lag_labels(observable),
-                      weighting=weighting)
+    left_out = int(observable.attrs.get("whole_pixel_zeros", 0))
+    zeros = None
+    if (values == 0).any():
+        zeros = zero_jumps(values, displacement_weights(observable, weighting), lag_labels(observable),
+                           weighting=weighting)
+    return _with_left_out(zeros, left_out, len(values), weighting)
 
 
 def fit_simultaneous(

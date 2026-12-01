@@ -285,11 +285,11 @@ def _checkpoint_kind(path: Path) -> str:
 def backend_of(model: str) -> str:
     """The engine a model NAME or FILE runs on: the classical segmenter's names, ``cpsam``, the
     built-in Omnipose names, else the checkpoint's own kind (the file is read)."""
-    from .segment import CELLPOSE, CLASSICAL, PRETRAINED, RECIPES, SegmentationError, resolve_model_file
+    from .segment import CLASSICAL, PRETRAINED, RECIPES, SegmentationError, needs_cpsam, resolve_model_file
 
     if model in CLASSICAL:
         return CLASSICAL_BACKEND
-    if model in CELLPOSE:
+    if needs_cpsam(model):
         return CELLPOSE_BACKEND
     if model in PRETRAINED or model in RECIPES:
         return OMNIPOSE_BACKEND
@@ -315,6 +315,48 @@ def clear_model_cache() -> None:
         pass
 
 
+def card_covered(arch_list, capability) -> bool:
+    """Whether a PyTorch build with code for ``arch_list`` ("sm_75", ...) can run on a card of ``capability`` (major,
+    minor): some architecture of the same major and at most the card's minor. An empty list says nothing: True."""
+    found = []
+    for arch in arch_list or ():
+        digits = str(arch).partition("sm_")[2]
+        if digits.isdigit():
+            found.append((int(digits[:-1]), int(digits[-1])))
+    if not found:
+        return True
+    major, minor = int(capability[0]), int(capability[1])
+    return any(a == major and b <= minor for a, b in found)
+
+
+def gpu_usable() -> tuple:
+    """``(usable, words)``: whether torch here can run on this computer's NVIDIA card -- the card's name -- or why not.
+
+    `torch.cuda.is_available()` alone is not enough (1 Dec 2026, a lab PC with a new card): it is True for a card the
+    build holds no code for, and the first tensor moved there stops with "no kernel image is available for execution on
+    the device". Imports torch; never raises."""
+    from .segment_gui import gpu_reason
+
+    try:
+        import torch
+    except ImportError:
+        return False, "torch is not installed in this application"
+    try:
+        cuda = getattr(getattr(torch, "version", None), "cuda", None)
+        if not torch.cuda.is_available():
+            return False, gpu_reason(cuda, getattr(torch, "__version__", ""))
+        name = torch.cuda.get_device_name(0)
+        capability = torch.cuda.get_device_capability(0)
+        if not card_covered(torch.cuda.get_arch_list(), capability):
+            again = (" Open Segmentation pack, remove this pack and download it again: the one for this card is then "
+                     "offered." if _frozen() else "")
+            return False, (f"torch is built for CUDA {cuda} and holds no code for this card ({name}, architecture "
+                           f"{capability[0]}.{capability[1]}); segmenting runs on the CPU.{again}")
+        return True, name
+    except Exception as exc:                              # noqa: BLE001 - reported
+        return False, f"{type(exc).__name__}: {exc}"
+
+
 def load_cellpose(model: str, *, use_gpu: bool, on_progress=None, cache: bool = True):
     """The Cellpose 4 network for ``model`` (``cpsam``, or a checkpoint file), CHECKED to be the
     file asked for. One network is kept between fields (reloading 1.2 GB per image is the slow
@@ -336,6 +378,14 @@ def load_cellpose(model: str, *, use_gpu: bool, on_progress=None, cache: bool = 
         return cached
     if cache:
         _MODEL_CACHE.clear()                              # one network at a time (4 GB cards)
+    if use_gpu:
+        import torch
+
+        # on an NVIDIA card only: a Mac's own GPU is cellpose's to find
+        if getattr(torch.version, "cuda", None) is not None and torch.cuda.is_available():
+            usable, why = gpu_usable()
+            if not usable:
+                raise SegmentationError(f"The GPU cannot be used: {why} Untick Use GPU.")
     from cellpose import models as cp_models
 
     net = cp_models.CellposeModel(gpu=bool(use_gpu), pretrained_model=str(path))
