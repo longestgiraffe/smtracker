@@ -34,7 +34,14 @@ PROJECTIONS = (("sd", "SD projection"), ("sum", "Sum projection"), (None, "No pr
 
 
 class Field(QFrame):
-    """One calibration cell: shadcn's Input, committing when focus leaves it."""
+    """One calibration cell: shadcn's Input, committing when focus leaves it.
+
+    AN EMPTIED NUMBER FIELD IS COMMITTED TOO (4 Dec 2026, the manual's questions, approved
+    'all recommended'): the validator holds an empty text as Intermediate, so Qt sends no
+    `editingFinished` for it, and the model's "empty returns the measured, derived or
+    standard value" (`prep_model.set_tracking`, `set_utrack`, `set_calibration`) could
+    never be reached. Leaving the field or pressing Enter now sends the empty value.
+    """
 
     committed = Signal(str)
     #: The field was clicked or tabbed into -- a guide opens the setting it holds.
@@ -70,14 +77,22 @@ class Field(QFrame):
             lay.addWidget(label(unit, ty.ui("sm"), t.muted_foreground))
 
     def set_text(self, text: str) -> None:
-        if not self.edit.hasFocus():
+        # A focused field nobody is typing in follows the model too: an emptied field
+        # committed with Enter keeps the focus, and shows the value the model went back to.
+        if not self.edit.hasFocus() or (not self.pending() and text != self.edit.text()):
             self.edit.setText(text)
             self._last = text
 
     def commit(self, text: str | None = None) -> None:
-        """Send what the field holds (or ``text``, a suggestion picked from the list)."""
+        """Send what the field holds (or ``text``, a suggestion picked from the list).
+
+        A field left UNCHANGED sends nothing: Qt emits `editingFinished` on every focus-out
+        with acceptable text, so clicking into a measured threshold (which opens its guide)
+        and leaving it sent the shown value back as typed, and pinned it."""
         if text is not None:
             self.edit.setText(text)
+        elif not self.pending():
+            return
         self._last = self.edit.text()
         self.committed.emit(self._last)
 
@@ -85,9 +100,20 @@ class Field(QFrame):
         """Typed or picked but not yet sent: the field is still being edited."""
         return self.edit.text() != self._last
 
+    def _commit_if_emptied(self) -> None:
+        """Send an emptied field, which the validator keeps from `editingFinished`."""
+        if not self.edit.text().strip() and self.pending():
+            self.commit()
+
     def eventFilter(self, obj, event):  # noqa: N802 - Qt's name
-        if obj is self.edit and event.type() == QEvent.FocusIn:
-            self.focused.emit()
+        if obj is self.edit:
+            if event.type() == QEvent.FocusIn:
+                self.focused.emit()
+            elif event.type() == QEvent.FocusOut:
+                self._commit_if_emptied()
+            elif (event.type() == QEvent.KeyPress
+                  and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
+                self._commit_if_emptied()
         return False
 
 

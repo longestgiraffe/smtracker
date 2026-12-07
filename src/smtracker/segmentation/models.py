@@ -83,6 +83,10 @@ class SavedModel:
     #: fields. Empty means it was never scored, which is a state and not a failure.
     score: dict = field(default_factory=dict)
     base_score: dict = field(default_factory=dict)
+    #: The model `base_score` was measured on: the base model of a fine-tune, the named yardstick
+    #: (`provenance.json`'s ``compare_with``) of one trained from scratch, which has no base. ``""`` in a record
+    #: written before 4 Dec 2026 (then `base_model` names it).
+    compared_with: str = ""
     #: The mask threshold the model was SCORED at, which is the one it runs at (`segment.
     #: config_for`); None runs the default. A fine-tuned model's output shifts, so one
     #: fixed threshold can report no cells for a model that works (14 Oct 2026: a
@@ -128,7 +132,7 @@ class SavedModel:
             line += ": not scored against its base model"
         else:
             verdict = "beats" if self.beat_base else "does not beat"
-            line += (f": {verdict} {self.base_model} on held-out fields "
+            line += (f": {verdict} {self.compared_with or self.base_model} on held-out fields "
                      f"(IoU {self.score.get('mean_iou', 0):.3f} against "
                      f"{self.base_score.get('mean_iou', 0):.3f})")
         return line + (f": {self.comment}" if self.comment else "")
@@ -146,7 +150,7 @@ def _path_for(name: str) -> Path:
 def save_model(name: str, weights, *, base_model: str = "", channels=(),
                comment: str = "", conditions=(), n_cells: int = 0,
                n_train_fields: int = 0, label_kinds=(), score=None, base_score=None,
-               mask_threshold: float | None = None, engine: str = "",
+               compared_with: str = "", mask_threshold: float | None = None, engine: str = "",
                overwrite: bool = False) -> SavedModel:
     """Copy a trained model into the store with its record.
 
@@ -175,7 +179,7 @@ def save_model(name: str, weights, *, base_model: str = "", channels=(),
         channels=tuple(channels), comment=comment, conditions=tuple(conditions),
         n_cells=int(n_cells), n_train_fields=int(n_train_fields),
         label_kinds=tuple(label_kinds), score=dict(score or {}),
-        base_score=dict(base_score or {}),
+        base_score=dict(base_score or {}), compared_with=str(compared_with or ""),
         mask_threshold=None if mask_threshold is None else float(mask_threshold),
         engine=str(engine),
     )
@@ -212,6 +216,7 @@ def load_model(name: str) -> SavedModel:
         label_kinds=tuple(payload.get("label_kinds", ())),
         score=dict(payload.get("score", {})),
         base_score=dict(payload.get("base_score", {})),
+        compared_with=str(payload.get("compared_with", "")),
         # absent in a record written before 14 Oct 2026: the default threshold, as then
         mask_threshold=(None if payload.get("mask_threshold") is None
                         else float(payload["mask_threshold"])),

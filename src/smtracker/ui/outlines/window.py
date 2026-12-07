@@ -125,6 +125,8 @@ class _Signals(QObject):
     rescanned = Signal(int, object, str)
     #: available, why
     gpu = Signal(bool, str)
+    #: available, why: the GPU asked for by a batch Run that found it not yet checked; the batch starts after it
+    batch_gpu = Signal(bool, str)
     #: condition, done, total, the field's plain row
     field = Signal(str, int, int, object)
     #: condition, `segment_condition`'s result or None, error
@@ -200,6 +202,7 @@ class OutlinesWindow(QMainWindow):
         self.signals.scanning.connect(self._scanning)
         self.signals.rescanned.connect(self._rescanned)
         self.signals.gpu.connect(self._gpu)
+        self.signals.batch_gpu.connect(self._batch_gpu)
         self.signals.field.connect(self._field)
         self.signals.segmented.connect(self._segmented)
         self.signals.status.connect(self._status)
@@ -586,6 +589,11 @@ class OutlinesWindow(QMainWindow):
     def _gpu(self, available: bool, why: str) -> None:
         self._gpu_found = (bool(available), why)
         self.segment_page.set_gpu(available, why, use=self._option("segment_use_gpu"))
+
+    def _batch_gpu(self, available: bool, why: str) -> None:
+        """The check a batch Run waited for (`run_batch`): record it, then start the batch."""
+        self._gpu(available, why)
+        self.run_batch()
 
     # -- the options screen ----------------------------------------------------------- #
     def _model_choices(self) -> tuple:
@@ -1056,7 +1064,7 @@ class OutlinesWindow(QMainWindow):
         page.settings_note.setText(
             f"Model for every condition: {Path(str(self._option('segment_model'))).name} "
             f"(Options); "
-            + ("the GPU is used where the Segment page ticks it."
+            + ("the GPU is used where the Segment page ticks it (Options sets the standard)."
                if self._can_run(self._option("segment_model"))
                else "this build cannot run the models. Pick the classical segmenter in "
                     "Options, or see the Segment page."))
@@ -1083,6 +1091,14 @@ class OutlinesWindow(QMainWindow):
         if not self._can_run(self._option("segment_model")):
             page.set_note("This build cannot run the models. Pick the classical segmenter in "
                           "Options, or see the Segment page.")
+            return
+        if getattr(self, "_gpu_found", None) is None:
+            # THE GPU WAS NEVER CHECKED (4 Dec 2026, the manual's questions, approved "all recommended"): the check
+            # runs when a folder opens, so a window opened with no folder and a batch built on its parents ran on
+            # the CPU whatever Options said. Ask now, off the window's thread, and start the batch when it answers.
+            page.set_note("Checking for a GPU first.")
+            self._threads.start(_Call(self._probe_gpu, lambda r, e: self._emit(
+                self.signals.batch_gpu, *(r or (False, e or "unknown")))))
             return
         use_gpu = bool(self.segment_page.gpu.checked and self.segment_page.gpu.isEnabled())
         if not self._download_agreed("the batch", self._option("segment_model")):

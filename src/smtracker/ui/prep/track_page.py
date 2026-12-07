@@ -212,9 +212,9 @@ class TrackPage(QWidget):
                 "are recorded in tif/utrack_run.json.")
             self.replace_label.setText("Replace an earlier u-track run in tif/")
             self.replace_label.setToolTip(
-                "Off: a movie that already holds a u-track run (tif/<movie>/movieData.mat) "
-                "is not tracked again. On: its frames, movieData.mat and tracks are "
-                "replaced; u-track keeps the old movieData.mat in backups/.")
+                "Off: a condition in which any movie already holds a u-track run is not "
+                "tracked. On: the earlier results move to the condition's backups/ folder "
+                "first, and any movie the new run does not track gets them back.")
         else:
             self.intro.setText(
                 "TrackMate runs inside Fiji, one condition at a time, on the ranges and "
@@ -224,7 +224,8 @@ class TrackPage(QWidget):
             self.replace_label.setText("Replace an earlier run in trackmate/")
             self.replace_label.setToolTip(
                 "Off: a condition whose trackmate/ already holds tracks is not tracked "
-                "again, because two runs in one folder cannot be told apart afterwards.")
+                "again. On: the earlier results move to the condition's backups/ folder "
+                "first, and any movie the new run does not track gets them back.")
 
     def set_at_once(self, n: int, tip: str = "") -> None:
         """Show ``n`` movies at once, and what that means for the tracker in use."""

@@ -674,12 +674,18 @@ def finished_status(entry: dict) -> str:
     if out.get("movies") is not None:
         done = out["movies"] - out.get("failed", 0) - out.get("stopped", 0)
         parts.append(f"from {done} of {out['movies']} movie(s)")
-    head = "done" if not (out.get("failed") or out.get("stopped")) else "done, incomplete"
+    # "NOT FULLY TRACKED" where the run did not finish (4 Dec 2026, the manual's questions,
+    # approved 'all recommended': it read "done, incomplete"), and how many movies kept the
+    # results of the run Replace moved aside (`replacerun`)
+    head = ("done" if not (out.get("failed") or out.get("stopped"))
+            else "not fully tracked")
     tail = []
     if out.get("failed"):
         tail.append(f"{out['failed']} failed")
     if out.get("stopped"):
         tail.append(f"{out['stopped']} not run (stopped)")
+    if out.get("kept_earlier"):
+        tail.append(f"{out['kept_earlier']} kept their earlier results")
     text = head + (": " + " ".join(parts) if parts else "")
     return text + (f"; {', '.join(tail)}" if tail else "")
 

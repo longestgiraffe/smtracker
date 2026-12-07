@@ -945,9 +945,10 @@ def earlier_runs(condition_folder, names) -> list:
 def record_run(condition_folder, *, settings: UTrackSettings, matlab, utrack, movies,
                crops, pixel_size_nm, frame_interval_s, numerical_aperture=None,
                emission_nm=None, outcome=None, movie_intervals: dict | None = None,
-               work_folder=None, at_once: int = 1) -> Path:
+               work_folder=None, at_once: int = 1, replaced=None) -> Path:
     """What the run was GIVEN, beside what it produced, in ``tif/utrack_run.json``.
-    Written before the run (its inputs matter most when a run dies) and again after."""
+    Written before the run (its inputs matter most when a run dies) and again after.
+    ``replaced`` is `replacerun.summary` for a run that replaced an earlier one."""
     from datetime import datetime, timezone
 
     out = Path(condition_folder) / "tif"
@@ -976,6 +977,8 @@ def record_run(condition_folder, *, settings: UTrackSettings, matlab, utrack, mo
         "work_folder": None if work_folder is None else str(work_folder),
         # MATLAB sessions that shared the movies (`run_batch`'s ``at_once``); settings and results do not depend on it
         "movies_at_once": int(at_once or 1),
+        # A REPLACING RUN's earlier results, moved aside first (`replacerun`, 4 Dec 2026)
+        "replaced": replaced,
     }
     path = out / RUN_RECORD_FILENAME
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -1042,6 +1045,13 @@ def run_batch(movies, condition_folder, *, settings: UTrackSettings, matlab: Mat
     working copy), then ONE MATLAB session tracks them all. A failure is a row with its
     error, a stopped movie a row with `STOPPED_ERROR`: never an absence.
 
+    WITH ``replace``, THE EARLIER RUN IS MOVED ASIDE FIRST (`replacerun`, 4 Dec 2026): each
+    movie's frames, movieData.mat, TrackingPackage, backups and background frames, and the
+    run record, into ``<condition>/backups/<stamp>/``; refused (`UTrackError`, nothing
+    changed) when one cannot be moved. A movie the run does not track gets its earlier
+    results back, so none holds a mixture; the table's ``attrs["replaced"]`` and the record
+    say which.
+
     ``movie_intervals`` ``{movie: seconds}`` gives a movie its OWN frame interval in its
     movieData.mat instead of the condition's ``frame_interval_s``: a condition can hold
     days recorded at different intervals (one user's 50.48 and 51.75 ms), and the analysis
@@ -1075,110 +1085,144 @@ def run_batch(movies, condition_folder, *, settings: UTrackSettings, matlab: Mat
     if settings.background_alpha is not None and not background_masks:
         raise UTrackError("the background test needs the cell outlines of every movie")
 
-    stage = (condition_folder if work_folder is None
-             else stage_folder(work_folder, condition_folder))
-    record_run(condition_folder, settings=settings, matlab=matlab, utrack=utrack,
-               movies=[n for _p, n in named], crops=crops, pixel_size_nm=pixel_size_nm,
-               frame_interval_s=frame_interval_s, numerical_aperture=numerical_aperture,
-               emission_nm=emission_nm, movie_intervals=movie_intervals,
-               work_folder=work_folder, at_once=at_once)
-    jobs, rows = [], {}
-    for path, name in named:
-        if stop is not None and stop():
-            rows[name] = {"movie": name, "ok": False, "error": STOPPED_ERROR}
-            continue
-        start, end = crops[name]
+    # A REPLACING RUN MOVES THE EARLIER RESULTS ASIDE FIRST (4 Dec 2026, the manual's
+    # questions, approved 'all recommended'; `replacerun`): a stopped Replace left new frames
+    # beside the old TrackingPackage, whose old tracks the analysis read. Refused, with
+    # nothing changed, when one cannot be moved.
+    from .replacerun import (ReplaceError, back_up, restore, summary, utrack_items,
+                             utrack_scratch)
+
+    movie_names_here = [n for _p, n in named]
+    backup = None
+    if replace and earlier:
         try:
-            frames = write_frames(path, stage, name, start, end)
-            bg_dir = bg_base = None
-            if settings.background_alpha is not None:
-                mask = (background_masks or {}).get(name)
-                if mask is None:
-                    raise UTrackError("no cell outlines for the background test")
-                bg_dir, bg_base = write_background_frames(
-                    path, stage / "tif" / name / "background", name, start,
-                    end, mask)
-            jobs.append(UTrackMovie(
-                name=name, frames=frames, output=stage / "tif" / name,
-                pixel_size_nm=float(pixel_size_nm),
-                frame_interval_s=float(movie_intervals.get(name, frame_interval_s)),
-                numerical_aperture=numerical_aperture, emission_nm=emission_nm,
-                background_dir=bg_dir, background_base=bg_base))
-        except Exception as exc:                        # noqa: BLE001 - kept and named
-            rows[name] = {"movie": name, "ok": False,
-                          "error": f"frames not written: {type(exc).__name__}: {exc}"}
-    if jobs:
-        folder = Path(job_folder) if job_folder else condition_folder / "tif" / "utrack_job"
-        landed: set = set()
-        lock = threading.Lock()
+            backup = back_up(condition_folder, *utrack_items(condition_folder, movie_names_here))
+        except ReplaceError as exc:
+            raise UTrackError(str(exc)) from exc
 
-        def progress(row):
-            # a finished movie leaves the work folder at once, failed or not: what u-track
-            # wrote belongs in the project, and the fast disk only holds what is in hand
-            with lock:
-                if stage != condition_folder and row.get("movie") in {j.name for j in jobs}:
-                    land_movie(stage, condition_folder, row["movie"])
-                    landed.add(row["movie"])
-                if on_progress is not None:
-                    on_progress(row)
+    def track():
+        stage = (condition_folder if work_folder is None
+                 else stage_folder(work_folder, condition_folder))
+        record_run(condition_folder, settings=settings, matlab=matlab, utrack=utrack,
+                   movies=[n for _p, n in named], crops=crops, pixel_size_nm=pixel_size_nm,
+                   frame_interval_s=frame_interval_s, numerical_aperture=numerical_aperture,
+                   emission_nm=emission_nm, movie_intervals=movie_intervals,
+                   work_folder=work_folder, at_once=at_once,
+                   replaced=summary(backup, finished=False))
+        jobs, rows = [], {}
+        for path, name in named:
+            if stop is not None and stop():
+                rows[name] = {"movie": name, "ok": False, "error": STOPPED_ERROR}
+                continue
+            start, end = crops[name]
+            try:
+                frames = write_frames(path, stage, name, start, end)
+                bg_dir = bg_base = None
+                if settings.background_alpha is not None:
+                    mask = (background_masks or {}).get(name)
+                    if mask is None:
+                        raise UTrackError("no cell outlines for the background test")
+                    bg_dir, bg_base = write_background_frames(
+                        path, stage / "tif" / name / "background", name, start,
+                        end, mask)
+                jobs.append(UTrackMovie(
+                    name=name, frames=frames, output=stage / "tif" / name,
+                    pixel_size_nm=float(pixel_size_nm),
+                    frame_interval_s=float(movie_intervals.get(name, frame_interval_s)),
+                    numerical_aperture=numerical_aperture, emission_nm=emission_nm,
+                    background_dir=bg_dir, background_base=bg_base))
+            except Exception as exc:                        # noqa: BLE001 - kept and named
+                rows[name] = {"movie": name, "ok": False,
+                              "error": f"frames not written: {type(exc).__name__}: {exc}"}
+        if jobs:
+            folder = Path(job_folder) if job_folder else condition_folder / "tif" / "utrack_job"
+            landed: set = set()
+            lock = threading.Lock()
 
-        # MOVIES AT ONCE (23 Oct 2026, `prep_model.MAX_AT_ONCE`): the movies dealt in turn to ``at_once`` MATLAB
-        # sessions side by side, each in its own job folder (``utrack_job/lane<i>``) with its own STATUS and STOP
-        # file, so Stop still finishes every session's movie in hand. One lane is the run it always was.
-        n_lanes = max(1, min(int(at_once or 1), len(jobs)))
-        lanes = [jobs[i::n_lanes] for i in range(n_lanes)]
-        folders = [folder] if len(lanes) == 1 else [folder / f"lane{i + 1}" for i in range(len(lanes))]
-        results: dict = {}
-        try:
-            if len(lanes) == 1:
-                lane_results = [run_job(jobs, settings, matlab=matlab, utrack=utrack, job_folder=folder,
-                                        on_progress=progress, stop=stop)]
-            else:
-                from concurrent.futures import ThreadPoolExecutor
+            def progress(row):
+                # a finished movie leaves the work folder at once, failed or not: what u-track
+                # wrote belongs in the project, and the fast disk only holds what is in hand
+                with lock:
+                    if stage != condition_folder and row.get("movie") in {j.name for j in jobs}:
+                        land_movie(stage, condition_folder, row["movie"])
+                        landed.add(row["movie"])
+                    if on_progress is not None:
+                        on_progress(row)
 
-                with ThreadPoolExecutor(max_workers=len(lanes)) as pool:
-                    futures = [pool.submit(run_job, lane, settings, matlab=matlab, utrack=utrack,
-                                           job_folder=where, on_progress=progress, stop=stop)
-                               for lane, where in zip(lanes, folders)]
-                    errors = [f.exception() for f in futures]
-                if any(errors):
-                    raise next(e for e in errors if e is not None)
-                lane_results = [f.result() for f in futures]
-            for lane, got in zip(lanes, lane_results):
-                results.update({job.name: got for job in lane})
-        finally:
-            if stage != condition_folder:
-                import shutil
+            # MOVIES AT ONCE (23 Oct 2026, `prep_model.MAX_AT_ONCE`): the movies dealt in turn to ``at_once`` MATLAB
+            # sessions side by side, each in its own job folder (``utrack_job/lane<i>``) with its own STATUS and STOP
+            # file, so Stop still finishes every session's movie in hand. One lane is the run it always was.
+            n_lanes = max(1, min(int(at_once or 1), len(jobs)))
+            lanes = [jobs[i::n_lanes] for i in range(n_lanes)]
+            folders = [folder] if len(lanes) == 1 else [folder / f"lane{i + 1}" for i in range(len(lanes))]
+            results: dict = {}
+            try:
+                if len(lanes) == 1:
+                    lane_results = [run_job(jobs, settings, matlab=matlab, utrack=utrack, job_folder=folder,
+                                            on_progress=progress, stop=stop)]
+                else:
+                    from concurrent.futures import ThreadPoolExecutor
 
-                for job in jobs:
-                    if job.name not in landed:
-                        # never reached (stopped) or MATLAB died: its working copy goes,
-                        # and anything u-track wrote is moved in rather than lost
-                        land_movie(stage, condition_folder, job.name)
-                shutil.rmtree(stage, ignore_errors=True)
-        for job in jobs:
-            result = results[job.name]
-            row = result["rows"].get(job.name)
-            if row is None:
-                died = ("MATLAB ended before this movie (exit code "
-                        f"{result['returncode']}); see {result['log']}")
-                row = {"movie": job.name, "ok": False, "error": died}
-            elif not (row["ok"] or row["error"]):
-                row = dict(row, error=("MATLAB stopped during this movie (exit code "
-                                       f"{result['returncode']}); see {result['log']}"))
-            rows[job.name] = row
-    table = pd.DataFrame([dict({"movie": n, "ok": False, "error": "", "n_tracks": None,
-                                "n_frames": None, "seconds": None}, **rows.get(n, {}))
-                          for _p, n in named])
-    table["mat"] = [str(condition_folder / "tif" / n / "TrackingPackage" / "tracks"
-                        / "Channel_1_tracking_result.mat") if ok else ""
-                    for n, ok in zip(table["movie"], table["ok"])]
+                    with ThreadPoolExecutor(max_workers=len(lanes)) as pool:
+                        futures = [pool.submit(run_job, lane, settings, matlab=matlab, utrack=utrack,
+                                               job_folder=where, on_progress=progress, stop=stop)
+                                   for lane, where in zip(lanes, folders)]
+                        errors = [f.exception() for f in futures]
+                    if any(errors):
+                        raise next(e for e in errors if e is not None)
+                    lane_results = [f.result() for f in futures]
+                for lane, got in zip(lanes, lane_results):
+                    results.update({job.name: got for job in lane})
+            finally:
+                if stage != condition_folder:
+                    import shutil
+
+                    for job in jobs:
+                        if job.name not in landed:
+                            # never reached (stopped) or MATLAB died: its working copy goes,
+                            # and anything u-track wrote is moved in rather than lost
+                            land_movie(stage, condition_folder, job.name)
+                    shutil.rmtree(stage, ignore_errors=True)
+            for job in jobs:
+                result = results[job.name]
+                row = result["rows"].get(job.name)
+                if row is None:
+                    died = ("MATLAB ended before this movie (exit code "
+                            f"{result['returncode']}); see {result['log']}")
+                    row = {"movie": job.name, "ok": False, "error": died}
+                elif not (row["ok"] or row["error"]):
+                    row = dict(row, error=("MATLAB stopped during this movie (exit code "
+                                           f"{result['returncode']}); see {result['log']}"))
+                rows[job.name] = row
+        table = pd.DataFrame([dict({"movie": n, "ok": False, "error": "", "n_tracks": None,
+                                    "n_frames": None, "seconds": None}, **rows.get(n, {}))
+                              for _p, n in named])
+        table["mat"] = [str(condition_folder / "tif" / n / "TrackingPackage" / "tracks"
+                            / "Channel_1_tracking_result.mat") if ok else ""
+                        for n, ok in zip(table["movie"], table["ok"])]
+        return table
+
+    try:
+        table = track()
+    except BaseException:
+        # the run itself failed: every earlier result goes back, the record included
+        restore(backup, None, shared=True, scratch=utrack_scratch(movie_names_here),
+                current=utrack_items(condition_folder, movie_names_here)[0])
+        raise
+    # EACH MOVIE HOLDS ITS NEW RESULTS OR ITS EARLIER ONES: a movie this run did not track
+    # (stopped, never reached, failed) gets its earlier results back
+    unfinished = [n for n, ok in zip(table["movie"], table["ok"]) if not ok]
+    put_back = restore(backup, unfinished, scratch=utrack_scratch(unfinished),
+                       current=utrack_items(condition_folder, unfinished)[0])
+    replaced = summary(backup, tracked=[n for n, ok in zip(table["movie"], table["ok"]) if ok],
+                       kept=put_back["restored"], errors=put_back["errors"])
+    table.attrs["replaced"] = replaced
     stopped = int((table["error"] == STOPPED_ERROR).sum())
     record_run(condition_folder, settings=settings, matlab=matlab, utrack=utrack,
                movies=[n for _p, n in named], crops=crops, pixel_size_nm=pixel_size_nm,
                frame_interval_s=frame_interval_s, numerical_aperture=numerical_aperture,
                emission_nm=emission_nm, movie_intervals=movie_intervals,
-               work_folder=work_folder, at_once=at_once,
+               work_folder=work_folder, at_once=at_once, replaced=replaced,
                outcome={"movies": int(len(table)), "tracked": int(table["ok"].sum()),
                         "failed": int((~table["ok"]).sum()) - stopped,
                         "stopped": stopped,

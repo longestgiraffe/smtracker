@@ -101,7 +101,9 @@ SECTION_CACHE_VERSIONS = {
     # Clustering: `clustering_view.compute_clustering_view` (each condition alone) and
     # `clustering_compare.compute_shared_clustering` (one job over all of them, `cached_group_job`); 1 since 7 Nov 2026,
     # 2 the same day (the SQD-mixture chance per spot)
-    "clusters": 2,
+    # 3 since 4 Dec 2026: shared clusters are numbered by the fitted D, as a condition alone is (`clustering.ranked_by_D`),
+    # no longer by the centroid's mean feature
+    "clusters": 3,
     # Kinetics' Populations over time: `induction_view.compute_induction` (the model, bands, bins) and
     # `induction_view.permutation_chunk` (the time-label permutation test's jobs); 1 since 7 Nov 2026,
     # 2 the same day (the test exact: every changing model refitted on every shuffle), 3 the same day (the experiment

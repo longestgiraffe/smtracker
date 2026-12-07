@@ -43,8 +43,11 @@ showing all three of the same condition?"): every condition with two or more day
 curve and fit (`_day_curves`, the one per-day computation; the D spread over days is read from it). Under
 Uncertainty = Days each pooled point's bar is the SD of the days' MSD at that lag, centred on the pooled point as
 the table's D carries the SD of the days' D; otherwise the bar stays the SEM over tracks, said as indicative (tracks
-within a day are not independent). `chart["bars"]` / `chart["bar_words"]`: the card, the overview and the export
-draw the same bars. Under Uncertainty = Movies or Cells (one session) each bar is the 95 % interval
+within a day are not independent). `chart["bars"]` / `chart["bar_words"]`: a condition's card and its export draw the
+same bars, the SEM over tracks included (indicative). THE OVERVIEW (the shared Curves chart) draws only a spread
+between independent units (the SD over replicates, the 95 % interval), none under Uncertainty = None, by ONE rule,
+`overview_bars`, which its export reads too, so it is exported as shown (4 Dec 2026, the manual's questions, approved
+"all recommended": its export had drawn the SEM the screen did not). Under Uncertainty = Movies or Cells (one session) each bar is the 95 % interval
 of the resampled curves at that lag (`msd.bootstrap_msd` keeps each resample's curve). A click on a curve shows that condition's day curves.
 
 MSD PER CELL (17 Oct 2026, v2's "Save MSD in csv..."): each cell's ensemble MSD, the same
@@ -485,6 +488,19 @@ def _bars(result: dict) -> tuple:
         return bars, f"± SD over {len(days)} replicates"
     return ([(t, m - s, m + s) for t, m, s, _n in curve if s > 0],
             "± SEM over tracks (indicative: tracks within a replicate are not independent)")
+
+
+#: The bars that are a SPREAD BETWEEN INDEPENDENT UNITS, which the shared overview draws (`bar_words` starts with one).
+_UNIT_BAR_WORDS = ("± SD over", "95 % interval")
+
+
+def overview_bars(chart: dict) -> list:
+    """THE ONE RULE FOR WHICH BARS THE OVERVIEW DRAWS (4 Dec 2026, the manual's questions, approved "all recommended"),
+    read by the shared Curves chart AND by the overview's export, so the figure is exported as shown: the SD over
+    replicates or the 95 % interval over resampled units, and NONE under Uncertainty = None, where the only bar is the
+    SEM over tracks, which is indicative only (tracks within a replicate are not independent). A condition's own card
+    and its export keep that SEM, labelled indicative (they read ``chart["bars"]`` whole)."""
+    return list(chart.get("bars") or []) if (chart.get("bar_words") or "").startswith(_UNIT_BAR_WORDS) else []
 
 
 # --------------------------------------------------------------------------- #

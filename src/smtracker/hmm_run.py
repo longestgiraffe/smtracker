@@ -12,8 +12,12 @@ from one replicate (or condition) to the next. Now the Run is SQD's, in SQD's wo
   -- ONE set of D for every condition of the group or the set, from the pooled tracks of all of them (`joint_D`, one
   pool job before the conditions'), each condition and each of its replicates fitted at it. SQD's design: a joint D,
   then everything else with D held. A row may set Replicates or Don't force anywhere for itself.
-* STATES per condition (2, 3, 4 or Best), an Every condition line setting them all; Best looks up to 3 states, or 4
-  when picked (`best_max`). Under a set-wide value the group shares one count, the rows' are greyed.
+* STATES per condition (2, 3 or Best), an Every condition line setting them all; Best looks up to 3 states.
+  FOUR STATES ARE NOT OFFERED (4 Dec 2026, the manual's questions, approved "all recommended"): an HMM above three
+  states is unmeasured (`hmm.STARTS_BY_N_STATES`) and the section's names, diagram and tables know only 2 and 3.
+  `run_config` refuses 4 (and Best up to 4) in a plain sentence, `settle_seed` turns a REMEMBERED setting that asks for
+  4 into the standard and says so (the dialog's seed, a restored session's config). SQD's opt-in four populations
+  are SQD's own and untouched. Under a set-wide value the group shares one count, the rows' are greyed.
 * UNCERTAINTY: Replicates, Movies, Cells (one session only), Chunks (SQD's own deal of the movies or cells into
   pseudo-replicates, `comparison.pseudo_replicate_deal`), None.
 * σ correction, as before.
@@ -38,18 +42,20 @@ from __future__ import annotations
 from .hmm_view import SIGMA_MODES
 from .workspace_view import SHARED_D_ORDER, SHARED_D_PILLS as _PILLS, setting_words as _setting_words
 
-__all__ = ["BEST_MAX", "DEFAULTS", "HELP", "HMMRunError", "STATE_MODELS", "STATE_MODEL_LABELS", "UNCERTAINTY",
-           "UNCERTAINTY_LABELS", "condition_settings", "groups_of", "joint_D", "joint_plans", "joint_progress",
-           "joint_result", "joint_tasks", "run_config", "states_of", "with_precision"]
+__all__ = ["BEST_MAX", "DEFAULTS", "HELP", "HMMRunError", "MAX_STATES", "STATE_MODELS", "STATE_MODEL_LABELS",
+           "UNCERTAINTY", "UNCERTAINTY_LABELS", "condition_settings", "groups_of", "joint_D", "joint_plans",
+           "joint_progress", "joint_result", "joint_tasks", "run_config", "settle_seed", "states_of", "with_precision"]
 
 #: The state counts a condition can be fitted with, in their pills' order.
-STATE_MODELS = ("2", "3", "4", "best")
-STATE_MODEL_LABELS = ("2 states", "3 states", "4 states", "Best (BIC)")
+STATE_MODELS = ("2", "3", "best")
+STATE_MODEL_LABELS = ("2 states", "3 states", "Best (BIC)")
+#: The most states the HMM fits (4 Dec 2026: four were retired, nothing above three is measured).
+MAX_STATES = 3
 #: Uncertainty, SQD's words and order.
 UNCERTAINTY = ("day", "movie", "cell", "chunk", "none")
 UNCERTAINTY_LABELS = ("Replicates", "Movies", "Cells", "Chunks", "None")
-#: How far Best looks: 3 states (the default, as before), or 4.
-BEST_MAX = (3, 4)
+#: How far Best looks: 3 states, the only choice since 4 Dec 2026.
+BEST_MAX = (3,)
 DEFAULTS = {"conditions": None, "states": "2", "shared_d": "condition", "uncertainty": "day", "sigma": "off",
             "best_max": 3, "chunks": 5, "rows": {}}
 SET_SCOPES = ("global", "group")
@@ -65,7 +71,7 @@ HELP = {
                  "into the occupancy and rates."),
     "states": ("How many diffusive states each condition's model has.",
                "Two states is the standard model. Three lets BIC test whether a third state is supported; its "
-               "slowest D often sits at the localisation floor. Best fits one to three states (or four) and picks "
+               "slowest D often sits at the localisation floor. Best fits one to three states and picks "
                "by BIC; a difference under 2 is inconclusive."),
     "uncertainty": ("What the ± is over.",
                     "Replicates: one fit per replicate, shown as mean ± SD. Movies and Cells: percentile intervals "
@@ -77,7 +83,7 @@ HELP = {
               "localisation offset; if the slow state disappears with it, it was localisation noise. Per spot "
               "gives every step its own localisation error, from the tracker's per-spot precision and a "
               "calibration measured on immobile spots."),
-    "best_max": ("How many states Best (BIC) may choose.", "Up to 3, the default; 4 lets BIC choose four."),
+    "best_max": ("How many states Best (BIC) may choose.", "Up to 3."),
 }
 
 
@@ -87,9 +93,43 @@ class HMMRunError(ValueError):
 
 def _state(value, where: str) -> str:
     value = str(value)
+    if value.isdigit() and int(value) > MAX_STATES:
+        raise HMMRunError(f"{where}: the HMM fits 2 or 3 states, not {value}; pick 2 states, 3 states or Best (BIC)")
     if value not in STATE_MODELS:
-        raise HMMRunError(f"{where}: {value!r} is not a state count; pick 2, 3, 4 states or Best (BIC)")
+        raise HMMRunError(f"{where}: {value!r} is not a state count; pick 2 states, 3 states or Best (BIC)")
     return value
+
+
+def settle_seed(values: dict | None) -> tuple[dict, str]:
+    """A REMEMBERED Run setting (the dialog's seed, a restored session's config) made safe: a count above three states
+    (4 states, or Best up to 4, offered until 3.0.1) is put back to the standard, and the second item says so ("" when
+    nothing changed). Never raises; the input is not changed."""
+    out = dict(values or {})
+    notes = []
+    if str(out.get("states", "")).isdigit() and int(out["states"]) > MAX_STATES:
+        out["states"] = DEFAULTS["states"]
+        notes.append("4 states")
+    rows = {}
+    for condition, row in dict(out.get("rows") or {}).items():
+        row = dict(row)
+        if str(row.get("states", "")).isdigit() and int(row["states"]) > MAX_STATES:
+            del row["states"]
+            notes.append("4 states")
+        rows[condition] = row
+    if "rows" in out:
+        out["rows"] = rows
+    try:
+        too_far = int(out.get("best_max", MAX_STATES)) > MAX_STATES
+    except (TypeError, ValueError):
+        too_far = False
+    if too_far:
+        out["best_max"] = MAX_STATES
+        notes.append("Best up to 4 states")
+    note = ""
+    if notes:
+        note = (f"The earlier setting asked for {' and '.join(dict.fromkeys(notes))}; the HMM now fits 2 or 3 states. "
+                f"It is back at the standard ({DEFAULTS['states']} states).")
+    return out, note
 
 
 def run_config(values: dict | None = None, *, conditions=(), factors: dict | None = None) -> dict:
@@ -122,7 +162,7 @@ def run_config(values: dict | None = None, *, conditions=(), factors: dict | Non
     if str(v["sigma"]) not in SIGMA_MODES:
         raise HMMRunError(f"sigma must be one of {SIGMA_MODES}, got {v['sigma']!r}")
     if int(v["best_max"]) not in BEST_MAX:
-        raise HMMRunError(f"Best looks at up to 3 or 4 states, not {v['best_max']!r}")
+        raise HMMRunError(f"The HMM fits 2 or 3 states, so Best looks at up to 3, not {v['best_max']!r}")
     lo, hi = CHUNKS_RANGE
     if not lo <= int(v["chunks"]) <= hi:
         raise HMMRunError(f"Chunks deals each condition into {lo} to {hi} chunks, not {v['chunks']!r}")

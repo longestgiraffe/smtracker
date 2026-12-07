@@ -551,6 +551,23 @@ def describe_clusters(canonical: pd.DataFrame, assignment: pd.Series, *, k: int,
     return pd.DataFrame(rows).sort_values("fraction", ascending=False).reset_index(drop=True)
 
 
+def ranked_by_D(clusters: pd.DataFrame) -> pd.DataFrame:
+    """THE ONE ORDER OF CLUSTERS (4 Dec 2026, the manual's questions, approved "all recommended"): slowest first by the
+    fitted ensemble-MSD D (`describe_clusters`' ``D_um2_per_s``), for a condition clustered alone (`clustering_view`)
+    and for clusters shared across conditions (`shared_clusters`) alike. Until then the shared mode ranked by each
+    centroid's mean feature, which can disagree with the D when clusters differ in curve shape (confined against
+    directed), so "slowest" meant two things.
+
+    FAILS LOUD where a cluster's D cannot be fitted (not finite): ``ClusteringError`` naming the cluster and its
+    tracks, never a silent place at the end of the order. Returns ``clusters`` sorted, index reset."""
+    d = clusters["D_um2_per_s"].astype(float)
+    bad = clusters[~np.isfinite(d.to_numpy())]
+    if len(bad):
+        named = ", ".join(f"cluster {int(r.cluster)} ({int(r.n_tracks)} tracks)" for r in bad.itertuples())
+        raise ClusteringError(f"the clusters cannot be put in order by D: no D could be fitted to {named}")
+    return clusters.sort_values("D_um2_per_s", kind="stable").reset_index(drop=True)
+
+
 def cluster_tracks(
     canonical: pd.DataFrame,
     *,
@@ -623,17 +640,21 @@ def pool_tables(tables: dict) -> pd.DataFrame:
 class SharedClusters:
     """Centroids fitted ONCE on the pooled tracks of every condition, and each condition's tracks assigned to them.
 
-    Cluster 1 is the slowest (the centroid with the smallest mean feature), so the number means the same in every
-    condition: that is the point, a cluster label from per-condition k-means is not comparable across conditions.
+    Cluster 1 is the slowest BY THE FITTED D of its pooled tracks (`ranked_by_D`, the rule the per-condition mode
+    uses; was the centroid's mean feature until 4 Dec 2026), so the number means the same in every condition: that is
+    the point, a cluster label from per-condition k-means is not comparable across conditions.
     ``assignments[condition]`` is a Series uid -> cluster (1-based) over that condition's clustered tracks.
+    ``clusters`` describes each cluster over the pooled tracks (`describe_clusters`, cluster 1..k in order), so no
+    caller fits them a second time. A cluster whose D cannot be fitted raises `ClusteringError`.
     """
 
     k: int
     n_lags: int
     feature: str
-    centroids: np.ndarray                    # (k, n_lags), slowest first
+    centroids: np.ndarray                    # (k, n_lags), in cluster order (slowest by fitted D first)
     assignments: dict
     n_pooled: int
+    clusters: pd.DataFrame | None = None
 
     def shares(self, condition: str) -> np.ndarray:
         """The condition's share of its clustered tracks in each cluster (tracks, not steps)."""
@@ -650,11 +671,17 @@ def shared_clusters(tables: dict, *, k: int, n_lags: int = 4, feature: str = "ra
         feats[name], uids[name] = msd_features(table, n_lags=n_lags, feature=feature)
     pooled = np.vstack(list(feats.values()))
     centroids, _labels = kmeans_fit(pooled, k, n_restarts=n_restarts, seed=seed)
-    order = np.argsort(centroids.mean(axis=1), kind="stable")
-    centroids = centroids[order]
-    assignments = {}
-    for name in tables:
-        labels = assign_to_centroids(feats[name], centroids) + 1
-        assignments[name] = pd.Series(labels, index=uids[name], name="cluster")
+    # numbered first as k-means returned them, then renumbered slowest first BY THE FITTED D (`ranked_by_D`)
+    raw = {name: pd.Series(assign_to_centroids(feats[name], centroids) + 1, index=uids[name], name="cluster")
+           for name in tables}
+    pooled_table = pool_tables(tables)
+    pooled_raw = pd.Series({f"{name}{POOL_SEP}{uid}": int(c) for name, labels in raw.items()
+                            for uid, c in labels.items()}, name="cluster")
+    ranked = ranked_by_D(describe_clusters(pooled_table, pooled_raw, k=int(k), n_lags=n_lags))
+    old_of_new = [int(c) for c in ranked["cluster"]]                 # new cluster i+1 was old cluster old_of_new[i]
+    new_of_old = {old: new for new, old in enumerate(old_of_new, start=1)}
+    centroids = centroids[[old - 1 for old in old_of_new]]
+    assignments = {name: labels.map(new_of_old).rename("cluster") for name, labels in raw.items()}
+    clusters = ranked.assign(cluster=[new_of_old[int(c)] for c in ranked["cluster"]])
     return SharedClusters(k=int(k), n_lags=int(n_lags), feature=feature, centroids=centroids,
-                          assignments=assignments, n_pooled=int(len(pooled)))
+                          assignments=assignments, n_pooled=int(len(pooled)), clusters=clusters)

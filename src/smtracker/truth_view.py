@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-__all__ = ["find_truth", "fitted_from_plot", "truth_table", "TRUTH_NOTES"]
+__all__ = ["find_truth", "fitted_from_plot", "truth_table", "TRUTH_NOTES", "PLACES_NOTE"]
 
 TRUTH_NOTES = (
     "Compare a fitted share with the COUNTED share: what the simulated molecules did, step by step. The declared "
@@ -28,6 +28,10 @@ TRUTH_NOTES = (
     "the cell wall and the linking radius.",
     "Fitted values are the last SQD Run's, matched slowest to slowest.",
 )
+#: Said when a condition has switching and a population lives in a place (4 Dec 2026, the manual's questions, approved
+#: 'all recommended'): the declared share is the typed rates' stationary share, before the places act.
+PLACES_NOTE = ("With switching and a population in a place, Share declared is the stationary share of the rates as "
+               "typed, before the places act; compare it with Share counted.")
 
 
 def find_truth(condition_roots) -> tuple | None:
@@ -101,6 +105,9 @@ def truth_table(truth: dict, fitted: dict | None = None) -> dict:
         kin = cond.get("kinetics")
         if kin and kin.get("after_populations") is not None:
             changing.append(name)
+    if any(cond.get("stationary_declared") is not None and any(p["where"] != "cell" for p in cond["populations"])
+           for cond in truth["conditions"].values()):
+        notes.append(PLACES_NOTE)
     if unfitted:
         notes.append(("No SQD Run yet" if len(unfitted) == len(truth["conditions"]) else
                       "Not in the last SQD Run: " + ", ".join(unfitted)) + ", so no fitted values.")

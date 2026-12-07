@@ -1,6 +1,6 @@
 # SMTracker 3 user manual
 
-This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 01 Dec 2026 (version 593cb45), copied by `scripts/manual_from_site.py`.
+This is the manual on the SMTracker website, https://longestgiraffe.github.io/smtracker-site/docs, copied into the program so that **Help** works without a network. The website may be newer. From the website, 06 Dec 2026 (version e8bfd51), copied by `scripts/manual_from_site.py`.
 
 ## 1. Get started
 
@@ -33,7 +33,7 @@ When SMTracker opens, it asks **Where would you like to start?** Click a card to
 
 The analysis keeps only tracks that lie inside a cell outline. That's how SMTracker knows which molecules belong to which cell. So even if your movies are already tracked, outline the cells before you open the analysis: a movie without outlines is left out.
 
-The first window has a fourth card, **Simulated data**. It builds a data set with known populations, diffusion and switching, either as tracks for the analysis or as movies to track, so you can compare SMTracker's results with the truth. Use it to try SMTracker before you have movies of your own.
+The first window has a fourth card, **Simulated data**. It builds a data set with known populations, D, places in the cell, switching and kinetics, either as tracks for the analysis or as movies to track, so you can compare SMTracker's results with the truth. See [Simulated data](#5-simulated-data).
 
 #### Controls you'll see in every stage
 
@@ -766,7 +766,7 @@ If QC shows half a pixel or more, the outline files were made for the other kind
 
 ## 2. Image preparation and tracking
 
-**Image preparation + Tracking** turns a folder of raw movies (`.nd2`, `.stk` or TIFF stacks) into tracks. A TIFF stack records no timing, so you type its frame interval on Calibration & save. You choose the frames of each movie to keep, enter how it was imaged, set how molecules are detected and linked, then run the tracker. It's the first of SMTracker's three stages. To try it on movies with a known answer, the **Simulated data** card in the first window can build test movies to track here. Skip it if your tracks come from another program, because the analysis reads them directly: see [Tracks from other tools](#tracks-from-other-tools).
+**Image preparation + Tracking** turns a folder of raw movies (`.nd2`, `.stk` or TIFF stacks) into tracks. A TIFF stack records no timing, so you type its frame interval on Calibration & save. You choose the frames of each movie to keep, enter how it was imaged, set how molecules are detected and linked, then run the tracker. It's the first of SMTracker's three stages. To try it on movies with a known answer, the **Simulated data** card in the first window can build test movies to track here ([Simulated data](#5-simulated-data)). Skip it if your tracks come from another program, because the analysis reads them directly: see [Tracks from other tools](#tracks-from-other-tools).
 
 #### Open it
 
@@ -2233,9 +2233,9 @@ Then it draws every section it can, and names any it couldn't restore. A session
 
 ##### A simulated set
 
-**Compare with the simulation's truth…** works on a data set made by SMTracker's generator: the folder above its condition folders holds `truth/truth.json`. It lists each population as the simulation declared it, beside the fit of the last SQD Run on the SQD page on show, matched slowest to slowest. Nothing is refitted. Where the Run fitted a different number of populations, a note asks you to compare them by hand.
+**Compare with the simulation's truth…** works on a data set built in [Simulated data](#5-simulated-data): the folder above its condition folders holds `truth/truth.json`. It lists each population as the simulation declared it, beside the fit of the last SQD Run on the SQD page on show, matched slowest to slowest. Nothing is refitted. Where the Run fitted a different number of populations, a note asks you to compare them by hand.
 
-Compare a fitted share with the *counted* share, what the simulated molecules did, rather than the declared one. A fitted D is apparent: a bound population reads the localization precision, and a fast one is shortened by the cell wall and the linking radius.
+Compare a fitted share with the *counted* share, what the simulated molecules did, rather than the declared one. A fitted D is apparent: a bound population reads the localization floor (the small D that localization error alone gives), and a fast one is shortened by the cell wall and the linking radius.
 
 ### QC
 
@@ -3060,7 +3060,7 @@ For *Mean mobility over time* and *Populations over time*, **How was it added?**
 **Clock** sets when the compound was added, and its fields follow the design: *Added to the culture* uses the time after the addition, *Added under the microscope* offers either, and *Slow fraction (HMM)* always uses the trigger frame.
 
 - **Trigger frame in each movie**: the addition happened during the recording. Type the frame per condition; frame 1 is the movie's first tracked frame.
-- **Time after the addition**: type the clock time of the addition once per replicate, such as `10:30`, or `2026-10-23 10:30` for another date. **Same time for every replicate** fills every selected condition at once. Each movie's time is read from its camera file, and movies recorded before the addition are the baseline.
+- **Time after the addition**: type the clock time of the addition once per replicate, such as `10:30`, or `2026-10-23 10:30` for another date. **Same time for every replicate** fills every selected condition at once. Each movie's time is read from its camera file (`.nd2` or `.stk`; for a simulated tracks set, from the start times the set writes), and movies recorded before the addition are the baseline.
 - Under *Added to each sample*, type each sample's addition time per movie. Every movie is its own sample unless you give movies of one sample the same name. **Paste from Excel…** takes one line per movie (movie, tab, time), or a column of times in the order shown.
 
 Typing a time selects its condition. **What the data look like, before any fit** then draws one dot per movie, a model-free apparent D against its time, colored by replicate, for the first four selected conditions. Check that something moves before you choose a readout.
@@ -3080,7 +3080,7 @@ The last settings choose how time is binned and what counts as independent; the 
 | **Compare with a mock addition (optional)** (population readouts) | A condition imaged on the same schedule with nothing added ([below](#against-a-mock-addition)). | *None* |
 | **Also align each unit to its own onset** (*Slow fraction (HMM)*) | Aligns each unit to its own onset before averaging, with the null always shown beside it. Slower, and not with *Unbinned*. | cleared |
 
-Click **Run**. Until everything needed is filled in, **Run** is grayed out and a line beside it names what's missing, such as a movie without a time. A movie without a camera file can't be placed on the clock, and its condition isn't run.
+Click **Run**. Until everything needed is filled in, **Run** is grayed out and a line beside it names what's missing. A movie without a recording time can't be placed on the clock: under *Auto* the line beside **Run** names it, and otherwise its condition's card names the movie instead of a result, while the other conditions still run.
 
 A Run writes the addition times you typed to `kinetics_additions.json` in each condition's folder, so the next Run starts from them.
 
@@ -3302,7 +3302,808 @@ Set the frame-interval limit to 0 to never rescale. A session you saved keeps th
 
 SMTracker can tell you when a newer version is out. **Check for updates at start**, selected by default, asks GitHub once a day, when SMTracker starts, whether a newer version is out, and tells you if there is one. It sends nothing about you or your data, and installs nothing until you click the button. This option is shared with the preparation and cell-outline screens, and **Reset to defaults** resets it too.
 
-## 5. Reference
+## 5. Simulated data
+
+**Simulated data** is where you build a data set with a known truth. You set the populations and their D, where in the cell each one lives, whether molecules switch between them, and how the populations change after an addition. SMTracker then writes either tracks for the analysis or movies to track, with a record of what the simulated molecules did. Use it to test how well a fit recovers what you put in, before you trust the same fit on your own data.
+
+A *set* is everything one build writes: its conditions, each with its replicates and movies, and the truth beside them.
+
+#### Open it
+
+In SMTracker's first window, click the **Simulated data** card, the fourth one. The window opens on Start. You don't open a folder first: the window shows the settings of your last build, or, the first time, the *starting set*: two conditions with a slow population in the nucleoid and a free one, ready to build.
+
+> **In the app.** Closing the Simulated data window quits SMTracker. To go back to the first window instead, click **Back to menu**. While a build runs, SMTracker refuses both and says "A build is running: wait for it to finish before closing."
+
+#### The window
+
+The sidebar lists eight pages under **Pages**. Each covers one part of the set, and you can visit them in any order. The sidebar's header shows **Simulated data** and, under it, the set's name as a folder name. Click the header to go back to Start.
+
+| Page | What you do there |
+| --- | --- |
+| [Start](#start) | Begin from an example, and choose whether to build tracks or movies |
+| [Populations](#populations) | Set each condition's populations: their D and their shares |
+| [Where in the cell](#where-in-the-cell) | Choose where in the cell each population lives, and size the places |
+| [Switching](#switching) | Choose whether molecules change population, and how fast |
+| [Kinetics](#kinetics) | Set a change after an addition, with each movie at its own time |
+| [Cells and field](#cells-and-field) | Set the cells' size, how many sit in a field, and how many molecules each shows |
+| [Camera and movie](#camera-and-movie) | Set the frame interval, the pixel size and the movie's length and, for movies, the camera and its imperfections |
+| [Build](#build) | Set the replicates and the set's name, check the set, choose its folder, and build it |
+
+Every page has the same frame:
+
+- **The title row** holds the page's name; the *activity line*, small gray text that says what the window did last; and three buttons: **Load recipe…**, **Save recipe…** and **Back to menu**. There is no Help or Options button in this window.
+- **A short note** under the title says what the page sets.
+- **The page's cards** fill the left. On the right, a picture shows what you set and follows your changes. The cell, the field and the camera frame redraw a moment after you stop changing settings. Build has a summary there instead of a picture.
+- **The footer** lists the page's problems in red, with **Back** and a button that names the next page, for example **Next: Populations**. These buttons only change the page: they check and save nothing.
+
+Populations, Where in the cell, Switching and Kinetics edit one condition at a time. On those four pages, a row above the cards picks the condition, and the condition you pick stays picked across all four. Loading a recipe or using an example goes back to the first condition. See [Conditions](#populations).
+
+You can't build while any page has a problem. Each page's footer lists its own problems, then names the other pages to visit, for example "To put right on Switching (all listed on Build)." Build lists the problems, with a button for each page that has some. Warnings, shown on Build in orange, don't stop you from building.
+
+#### Tracks or movies
+
+A set is built either as tracks or as movies. You choose on [Start](#start), and the choice changes what the other pages offer.
+
+| | Tracks | Movies |
+| --- | --- | --- |
+| What it writes | TrackMate track files, already linked, with cell outlines | Camera files and a phase image for each movie, with cell outlines unless you turn them off on Build |
+| What it tests | The analysis | Detection, linking and the cell outlines as well as the analysis |
+| Where it goes next | **Open in analysis** | **Open in image preparation + tracking** |
+| Size and time | Quick and small | Slower and large: Start and Build say about how much it writes |
+
+The cell outlines written beside the data are the true cells drawn a little wider, by a few localization errors. The exact outlines go into the truth.
+
+A tracked position isn't the true position. For tracks, SMTracker averages each molecule over the exposure, as a camera would, and adds a localization error, 25 nm by default, to every position. So a bound molecule still reads a small D, the *localization floor*, as in a real movie. For movies, no error is added: it comes from the photons, the background and the camera, and from tracking.
+
+#### The truth
+
+Every build writes a `truth` folder beside the condition folders. This record, the *truth*, holds what you declared and what the simulated molecules actually did, counted from each molecule's exact position and population in each frame.
+
+| File | What it holds |
+| --- | --- |
+| `truth/truth.json` | Each condition and replicate: the declared shares and rates, and the counted ones |
+| `truth/<condition>_localisations.csv.gz` | Every localization: its true position, its true population and its true D, and for tracks its observed position |
+| `truth/<condition>_cells.csv` | The cells |
+| `truth/<condition>_kinetics.csv` | For a condition with kinetics: the populations over time |
+| `truth/outlines/<condition>/` | For movies: the exact cell outlines |
+
+The *counted* shares differ from the declared ones: each molecule's population is a random draw, each replicate varies by the spread between replicates, and places in the cell limit where molecules switch. Compare a fit with the counted share. In the analysis, open the set and choose **Compare with the simulation's truth…** from the project menu. For what it shows, see [The workspace](#the-workspace).
+
+#### Recipes
+
+A *recipe* is a file that holds the window's settings, so you can build the same set again or share it.
+
+- **Save recipe…** writes the settings to a `.json` file, `recipe.json` by default. It saves a set that still has problems, too, unless SMTracker can't read the settings at all (a list of movie times or foci positions that isn't numbers): the activity line then says "Not saved:" and the reason.
+- **Load recipe…** replaces every setting with the recipe's, including whether to build tracks or movies. The activity line then says "Recipe loaded:" and the file's name. A file that isn't a recipe gives "That recipe does not read:" and the reason, and the settings stay as they were.
+
+Every build also writes its recipe into the set as `recipe.json`, and **Load recipe…** reads it back. You can also build a recipe without the window, from a terminal:
+
+```bash
+smtracker --simulate recipe.json my-set
+```
+
+A recipe doesn't save the name of a camera preset. After you load one, **Camera and movie** names its preset as *Nikon 2, as measured*, whatever the recipe's camera values are. The values themselves are the recipe's.
+
+#### What SMTracker remembers
+
+SMTracker remembers the settings only when you click Build, before the build runs, so even a build that fails updates them. When the window opens, it shows those settings, or the starting set if you haven't built yet.
+
+> **Check this.** Changes you make after your last build are lost when you close the window or click **Back to menu**. To keep them without building, click **Save recipe…** before you leave, and load the recipe next time.
+
+SMTracker also remembers your own camera presets, and the folder you last picked with **Choose…** on Build, to which it adds the set's name. If you built into the suggested folder, the window reopens with a problem on Build, because that folder now exists: give the set a new name or folder.
+
+The window always opens on Start with the first condition picked.
+
+#### Next
+
+To start, choose an example or what to build on [Start](#start).
+
+### Start
+
+*Begin from an example set, choose whether to build tracks or movies, and see the set as it stands.*
+
+**Start** is where you begin a set: fill the pages from one of four examples, or keep the set the window opened with, and choose what to build. The window always opens here.
+
+#### Start from an example
+
+Each example fills the pages with a typical experiment, which you can then change on any page. Click **Use this** beside one. The activity line, the gray text beside the page's title, says "Started from the example:" and its name.
+
+| Example | What it builds |
+| --- | --- |
+| **A free protein** | One condition with one population, D 2 µm²/s, anywhere in the cell, nothing bound. The control for how many populations a fit finds. |
+| **A two-state binder** | Two conditions, *wild type* and *mutant*. Each has a *bound* population (D 0, in the nucleoid) and a *free* one (D 1 µm²/s, anywhere in the cell), exchanging at 2 per s. The bound share is 30 % in wild type and 10 % in the mutant, with a spread between replicates of 0.1. |
+| **Three states** | Two conditions, each with *bound* (D 0) and *scanning* (D 0.25 µm²/s) populations in the nucleoid and a *free* one (D 1.8 µm²/s) anywhere in the cell, exchanging at 3 per s. The bound share is 30 % in the first condition and 12 % in the second, with a spread between replicates of 0.12. Modeled on SynR at a high and a low co-activator level. |
+| **A kinetics experiment** | Two conditions, each with a *bound* and a *free* population anywhere in the cell, exchanging at 1 per s. In *binding rise*, binding rises from 35 % to 74 % over the minutes after a compound is added; *mock* stays as it was. Each of the ten movies is recorded at its own time, from 6 minutes before the addition to 14 minutes after. |
+
+Every example builds 3 replicates of 10 movies each, and sets its own name, which Build also uses for the suggested folder. The cells, the places, the pixel size, the frame interval and the movie's length go back to their defaults.
+
+An example keeps two things from the set before it: the choice of tracks or movies below, and the **Movie imperfections** on Camera and movie (the camera, the photons, the background and the rest), with the preset chosen there. Everything else is replaced.
+
+> **Check this.** **Use this** replaces your settings without asking, and there is no undo. If you've changed the set and may want it back, click **Save recipe…** first.
+
+#### What to build
+
+Choose whether the set is written as tracks or as movies: click **Tracks** or **Movies**. The sentence under it says what the chosen output tests. The starting set uses *Tracks*, and an example keeps whichever you chose.
+
+| Choice | What SMTracker writes | When to choose it |
+| --- | --- | --- |
+| **Tracks** | TrackMate track files, already linked, with the cell outlines | To test the analysis on its own. Quick, and the files are small. |
+| **Movies** | Camera files and a phase image for each movie, to track in Image preparation + Tracking | To test detection, linking and the cell outlines as well. Slower, and the files are large. |
+
+The choice changes other pages. With **Tracks**, Camera and movie has no camera settings: each track position gets the localization error you set there. With **Movies**, Camera and movie sets the camera and everything that makes a real movie imperfect, and Build offers to write the true outlines beside the movies. After a build, the button that opens the set goes to the analysis for tracks, and to Image preparation + Tracking for movies.
+
+Moving between **Tracks** and **Movies** loses nothing: settings that one choice hides keep their values.
+
+#### The set as it stands
+
+The picture on the right, **The set as it stands**, shows every condition's populations as the SQD chart in the analysis shows them. Each condition has a column; each population is a bubble, its height its D on a log scale and its area its share, with the share written beside it. A population with D 0 sits on its own line at the bottom. The bubbles take their colors from the population's row in its condition, and keep them on every page that shows populations.
+
+The chart shows the values you set, before any addition. A fit in the analysis reads an apparent D, so it won't land exactly on these bubbles. Compare it with the truth instead, described in [Overview](#5-simulated-data).
+
+Under the chart, a summary describes the set:
+
+- how many conditions, replicates and movies, and each movie's frames and frame interval;
+- one line per condition, with each population's D, share (left out when the rates set it) and place, and whether it switches or changes after an addition;
+- for tracks, that they're written linked and ready for the analysis; for movies, about how much the movies write, for example "Movies write about 2.0 GB."
+
+The summary doesn't check the set. A set with problems still has a summary; the problems are listed on the page they belong to and on Build. Only when SMTracker can't read the settings at all, for a list of movie times or foci positions that isn't numbers, does the summary go blank.
+
+#### Next
+
+Set each condition's populations on [Populations](#populations).
+
+### Populations
+
+*Set each condition's diffusive populations: how fast each moves and what share of the molecules it holds.*
+
+**Populations** is where you set each condition's *populations*: groups of molecules that share one diffusion coefficient. For each one you give a name, a D and a share of the molecules. A condition holds one to five populations, and a set holds as many conditions as you need.
+
+#### Conditions
+
+A *condition* is one folder of the set, as in your own data: a strain, a treatment or a time point. Each condition has its own populations, places, switching and kinetics. The number of replicates and movies is the same for every condition, and is set on Build.
+
+The row above the cards picks the condition you edit. It's the same row on Populations, Where in the cell, Switching and Kinetics, and the condition you pick stays picked on all four.
+
+| Control | What it does |
+| --- | --- |
+| **Condition** | Shows the conditions as pills, or as a dropdown once there are five or more. Click a pill, or choose a condition from the dropdown, to edit it. An unnamed condition reads *condition 1*, *condition 2* and so on. |
+| **Add condition** | Adds a copy of the condition on show, at the end of the list, and picks it. Change what should differ. The copy's name drops any number at the end and takes the lowest free number from 2: a copy of *wild type* is *wild type 2*, and a copy of *day 7* is *day 2*. |
+| Name field | The condition's name, which is also its folder's name in the set. |
+| **Remove** | Removes the condition on show, without asking, and shows the one before it. Grayed out while only one condition is left. |
+
+Conditions can't be reordered: a new one always goes last.
+
+Two conditions can't share a name, and a name can't be empty or hold any of `\ / : * ? " < > |`, because it becomes a folder. Either problem is listed in the footer, and you can't build until you rename the condition. SMTracker compares names exactly, so *WT* and *wt* pass, but most Mac and Windows disks treat them as the same folder: give each condition a name that differs in more than capitals.
+
+#### The populations
+
+The card **Populations in** and the condition's name lists one row per population. The colored dot at the start of each row is the population's color on every picture that shows populations. Colors follow the row, so removing a population moves the colors of the rows below it up by one.
+
+| Column | What it does | New population |
+| --- | --- | --- |
+| **Population** | The population's name, shown in the window's pictures and the summary. Left empty, the window calls it *population 1*, *population 2* and so on, by its row. | Empty |
+| **D (µm²/s)** | The true diffusion coefficient of every molecule in the population, from 0 to 100 µm²/s, with three decimals. D 0 is a bound molecule that doesn't move. | 1 µm²/s |
+| **Share** | The population's share of the molecules, as a fraction from 0 to 1 with three decimals: 0.3 is 30 %. | Even shares |
+
+The window opens on the starting set or your last build, so the values above are only what a population gets when you add it. A new population also lives anywhere in the cell.
+
+The line under the rows adds the shares up. It's gray when they add up to 1, and red when they don't; you can't build until they do. With three decimals, thirds don't add up: type 0.333, 0.333 and 0.334.
+
+To add a population, click **Add population** under the rows; it's grayed out at five. To remove one, click **Remove** on its row; it's grayed out while only one is left.
+
+> **Check this.** Adding or removing a population sets every share in the condition to an even split, and your typed shares are lost. The shares after an addition on Kinetics are reset the same way. Add and remove the populations first, then type the shares.
+
+The even split is rounded to four decimals, with the remainder on the last row, so it always adds up to 1. Three populations get 0.3333, 0.3333 and 0.3334, which the share fields show as 0.333 each.
+
+Removing a population down to one sets the condition's switching to **No switching**. Adding a population back doesn't bring the old switching back: set it again on [Switching](#switching).
+
+Two populations in one condition can share a name. SMTracker doesn't stop you, but the pictures and the summary then can't tell them apart by name. The truth's tables number the populations by row.
+
+#### What D means here
+
+D is the coefficient of free Brownian motion, on each axis, that each molecule of the population follows. What the analysis reads from the tracks is lower, for two reasons:
+
+- Every molecule stays inside the cell, and a population in a place (the nucleoid, the membrane, a focus) stays inside that place. A molecule that can't move freely measures slower than its D. See [Where in the cell](#where-in-the-cell).
+- For tracks, each position is averaged over the exposure and carries a localization error, as in a real movie. So D 0 reads at the *localization floor*, the small D that error alone produces, not at 0. The card's note says the same: "D 0 is a bound molecule: it reads at the localisation floor, not at 0."
+
+The truth keeps each molecule's true D, so you can compare a fit with what you set.
+
+The card **Typical D, for a start** gives values to begin from. It sets nothing.
+
+| Molecule | D (µm²/s) |
+| --- | --- |
+| Bound or immobile | 0 to 0.02 |
+| Scanning DNA | about 0.1 to 0.3 |
+| A free enzyme in the cytoplasm | about 1 to 2 |
+| Free mNeonGreen | about 5 to 8 |
+
+A fit reads the slowest D near the localization floor, and the fastest near the *linking limit*, the fastest D whose steps linking still mostly accepts. So D is hard to recover exactly at either end, and a simulated set tests the shares best. With movies, Camera and movie and Build warn about a D past that limit: with its steps longer than a 5 px link lost, the analysis reads it more than a tenth too slow ([The linking limit](#camera-and-movie)).
+
+#### What the share means
+
+The share is the chance that a molecule belongs to the population, so the counts in a cell are a random draw, not an exact split. How SMTracker uses the shares depends on the condition's switching:
+
+- **No switching:** each molecule draws its population from the shares and keeps it.
+- **Shares and an exchange rate:** molecules switch so that the shares hold over time.
+- **A rate between every pair:** the rates set the shares, and the share fields are grayed out. The column then reads **Share (from the rates)**, and the line under it says "Shares follow from the rates."
+
+The truth counts what the molecules actually did. That *counted* share differs from the share you set, because of the random draws, the spread between replicates and, with switching, the places. For tracks, tracks shorter than the shortest kept are also dropped. Compare a fit with the counted share.
+
+The spread between replicates varies the first population from one replicate to the next, so put the population you want to vary in the first row. See [Switching](#switching).
+
+#### The populations picture
+
+The picture on the right is the same chart as on [Start](#start), with a column for every condition, not only the one you edit. For a condition with a rate between every pair, the bubbles show the shares the rates hold.
+
+#### Next
+
+Choose where in the cell each population lives on [Where in the cell](#where-in-the-cell).
+
+### Where in the cell
+
+*Choose where in the cell each population lives, and set the size of each place and where the foci sit.*
+
+**Where in the cell** is where you put each population in a *place*: anywhere in the cell, or confined to the nucleoid, the membrane, the poles, mid-cell or foci. A confined population can't move freely, so it reads slower than its D. The picture on the right moves molecules in one cell with the same engine a build uses, so you can watch the places work before you build.
+
+#### Each population's place
+
+The card **Where each population lives** has one row per population of the condition on show, with its color, name and D. Choose its place from the dropdown. You set names and D on [Populations](#populations), and each condition has its own places.
+
+| Place | Where the molecules stay |
+| --- | --- |
+| *Anywhere in the cell* | The whole cell. The default for a new population. |
+| *In the nucleoid* | The nucleoid: one lobe in a cell shorter than 3.8 µm, two from 3.8 µm |
+| *At the membrane* | A shell just under the cell's surface, as deep as **Membrane shell** |
+| *At the poles* | The two ends of the cell, each as deep as **Poles, depth from each end** |
+| *At mid-cell* | A band across the middle of the cell, as wide as **Mid-cell band, width** |
+| *At foci* | A small sphere around each of the cell's foci, set below |
+
+A population keeps its place after an addition on Kinetics.
+
+Foci are binding sites. The card's note says "A population at foci is bound at binding sites; put a slow one there." A population at foci faster than D 0.1 µm²/s only jitters inside its focus and reads a D near 0. SMTracker warns about it under **The places in the cell** and on Build, but you can still build it.
+
+#### How a place holds its molecules
+
+A molecule starts at a random point inside its place and moves in small steps, at most about 20 nm each. A step that would take it out of its place isn't taken: the molecule stays where it is for that step, rather than bouncing off the edge. This keeps the molecules spread evenly over a place of any shape. A population anywhere in the cell is held inside the cell the same way.
+
+So a confined population reads a lower D than you set, more so when its place is small compared with how far it moves in a frame. The truth keeps the D you set.
+
+The nucleoid has no setting of its own: its size follows the cell's length. A cell shorter than 3.8 µm has one lobe in the middle, 72 % of the cell's length. From 3.8 µm, a cell has two lobes, each 34 % of its length, with a gap at mid-cell. Each lobe reaches 0.33 µm from the cell's axis, or to the membrane in a cell narrower than 0.66 µm.
+
+Whether the places are volumes or flat shapes depends on **Molecules move in** on Cells and field. In 3D, the default, the membrane is a shell around the whole cell, so seen from above its molecules fall over the whole cell, more of them toward the edges. In 2D, every place is the slice through the cell's middle, and the membrane is a band along the outline.
+
+#### The places in the cell
+
+The card **The places in the cell** sets the size of each place and where the foci sit. Every condition shares these settings. Only a place a population lives in changes the data, but SMTracker checks every setting, even for a place no population uses.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Membrane shell** | How deep the membrane place reaches under the surface, in µm. It must be thinner than half the cell's width. | 0.05 µm |
+| **Poles, depth from each end** | How far each pole reaches in from the tip, in µm. The two poles must not meet in the shortest cell. | 0.4 µm |
+| **Mid-cell band, width** | The width of the band across the middle, in µm. | 0.6 µm |
+| **Foci: where they sit** | Where on the cell the foci go. See the next table. | *Evenly along the axis* |
+| **Foci: how deep** | *On the axis* puts each focus on the cell's axis, in the focal plane. *At the membrane* puts it just under the membrane. | *On the axis* |
+| **Foci per cell (the most)** | How many foci a cell has, from 1 to 20. Shown for *Evenly along the axis*, *At random places*, and *At mid-cell* with the foci *At the membrane*. | 2 |
+| **Foci per cell, the fewest (0: always the most)** | Above 0, each cell draws its own number of foci, from this to the most. At 0, every cell has the most. Shown with the most. | 0 |
+| **Foci positions (fractions of the length)** | Shown for *At positions I give* only: one focus per fraction you type, where 0 is one pole and 1 the other, for example `0.25, 0.75`. | Empty |
+| **Focus radius** | The radius of each focus, in µm. A focus must be narrower than the cell. | 0.05 µm |
+
+The defaults suit most sets. Change a size when the protein you model sits in a narrower or wider place, and check on the picture that the place still looks right.
+
+**Foci: where they sit** has six layouts:
+
+| Layout | Where the foci go |
+| --- | --- |
+| *Evenly along the axis* | The number of foci, spread evenly along the cell |
+| *At the nucleoid (replication forks)* | Two per nucleoid lobe, just either side of its center: two in a cell shorter than 3.8 µm, four from 3.8 µm |
+| *At the poles* | One at each end |
+| *At mid-cell* | With *On the axis*, one focus at the center. With *At the membrane*, a ring of foci around mid-cell (in 2D, foci on the two sides of the outline). |
+| *At random places* | The number of foci, at random along the cell, drawn for each cell |
+| *At positions I give* | One focus at each fraction of the length you type |
+
+The hidden fields keep their values, and SMTracker still checks them. So if the fewest is larger than the most, left from an earlier layout, you can't build. Choose *Evenly along the axis* to see the fields and fix them.
+
+The foci positions are read whatever the layout. Text in that field that isn't a list of numbers stops SMTracker from reading the whole set. The footer then shows only "Foci positions:" with the text and "is not a list of fractions (write 0.25, 0.75).", the summary goes blank, and the picture says "The form cannot be read yet: see Build." To fix it, choose *At positions I give*, then clear the field or correct the list.
+
+#### Places and switching
+
+A molecule can switch into a population that lives in a place only while it's inside that place. A switch into a population that lives anywhere in the cell can happen anywhere. So two places that never overlap can't exchange molecules.
+
+> **Refused.** "Not built: GeneratorError: Condition 'condition 1': population 1 (in the nucleoid) can never switch to population 2 (at the membrane): their regions do not overlap." Build stops with this in its log when a condition that switches has a rate between two places that never touch. At the default sizes and cell width, the nucleoid never reaches the membrane shell. Move one population to *Anywhere in the cell*, or choose **No switching** on [Switching](#switching).
+
+This check runs only once the build reaches that condition, so the pages don't list it as a problem beforehand, and the picture animates the condition without complaint. SMTracker judges the overlap from points sampled over the replicate's cells, so places that overlap only a sliver may still count as never touching. A stopped build leaves no folder behind.
+
+For how the rates work with places, see [Switching](#switching).
+
+#### One cell, live
+
+The picture shows one cell of the condition on show, at the mean cell length, seen from above as the camera sees it. Thirty molecules move in it, each colored by its current population, so a dot changes color when its molecule switches. Each place a population lives in, other than the whole cell, is tinted in that population's color; the nucleoid is always shaded, and foci no population uses are dashed circles.
+
+Under the cell, six small cells show the six places, labeled with the populations that live there. A legend at the bottom gives each population's place.
+
+The picture plays at 20 frames per second, forward then backward. The caption says how that compares with the movie: at a 20 ms frame interval, "2.5 times slower than the movie". It redraws a moment after you stop changing settings.
+
+It's a preview, and differs from a build in a few ways: it shows the true positions with no blur or localization error, doesn't bleach, skips the overlap check above, and uses the rates you set without the pilot's adjustment ([Switching](#switching)). So with places and an exchange rate, the mix in the picture can differ from the build's.
+
+#### Next
+
+Choose whether molecules change population on [Switching](#switching).
+
+### Switching
+
+*Choose whether and how fast molecules change population during a track, and how much replicates differ.*
+
+**Switching** is where you decide whether molecules change population during a track, for example by binding and unbinding, and how fast. Each condition has its own switching. Use it to test whether a fit or an HMM recovers the shares and rates you set when molecules switch within a track.
+
+The card **Switching in** and the condition's name holds the settings for the condition on show. A condition with one population can't switch: the card then says "One population cannot switch. Add a population on the Populations page." and offers only the spread between replicates.
+
+#### The three ways to switch
+
+Click one of the three choices at the top of the card. The note under them says what the chosen one does.
+
+| Choice | What it does | When to choose it |
+| --- | --- | --- |
+| **No switching** | Each molecule keeps the population it starts in. The shares say how many start in each. | To test a fit on populations that stay apart |
+| **Shares and an exchange rate** | Molecules switch so that the shares you set hold, at a speed set by one rate. | To set the shares you want, and only how fast they exchange |
+| **A rate between every pair** | You type the rate from each population into each other. The rates decide the shares. | To set every rate yourself, for example a population that is never left |
+
+The starting set uses **Shares and an exchange rate**. Moving from one choice to another and back keeps each choice's values while the window is open. A saved recipe keeps only the choice in use: when you load it, the others come back at their defaults, an exchange rate of 2 per s and a grid of 1 per s.
+
+#### Shares and an exchange rate
+
+**Exchange rate (per s)** sets how fast molecules exchange, from 0.001 to 1000 per s. It's 3 per s in the starting set. The shares come from [Populations](#populations) and must add up to 1.
+
+SMTracker turns the exchange rate into a rate between each pair: the rate from one population into another is the exchange rate times the share of the population it goes to. These rates keep the shares steady over time. So a molecule leaves its population more slowly than the exchange rate: at the exchange rate times one minus its own share.
+
+For example, at 3 per s with shares of 30 % and 70 %, a molecule leaves the 30 % population at 2.1 per s and the 70 % one at 0.9 per s. The diagram shows it staying about 476 ms in the first and about 1111 ms in the second. In the starting set the 30 % population lives in the nucleoid, so a build adjusts these rates further (see below).
+
+Raise the exchange rate to make switches within a track more common; lower it to keep most tracks in one population.
+
+##### Populations with a place
+
+Places shift the shares away from the ones you set. A molecule can switch into a population that lives in a place only while it's inside that place ([Where in the cell](#where-in-the-cell)). And a molecule that has just left a confined population is still inside its place, so it tends to switch back.
+
+So when any population lives somewhere other than *Anywhere in the cell*, a build first runs a short *pilot*. It simulates 600 molecules on the replicate's own cells and adjusts the rates into each confined population, over three rounds, to bring the shares near the replicate's target. The note under the diagram says so: "A population lives in a place: the build sets the rates into it by a short pilot, so that the shares hold."
+
+The pilot runs for each replicate, inside the build, and twice when Kinetics sets a change after an addition; it adds to the build's time. It always stops after three rounds, so the shares come near the target, not exactly to it. The target is the shares you set, tilted by the replicate's spread. The diagram shows the rates before the pilot.
+
+#### A rate between every pair
+
+A grid of rates appears, headed **from \ to**: each row is the population a molecule leaves, each column the one it goes to, each rate in per s. The diagonal is empty. Each rate takes 0 to 10000 per s, and a new grid starts at 1 per s everywhere.
+
+The rates decide the shares, so the share fields on Populations are grayed out and read **Share (from the rates)**. The bubbles and the diagram show the shares the rates hold; the summary leaves the shares out.
+
+Into a population that lives in a place, a rate applies only while the molecule is inside that place, as the note under the choice says. SMTracker doesn't adjust these rates with a pilot. So with places, the counted shares can differ a lot from the shares the rates would hold in an open cell.
+
+A grid of zeros is a problem: "Condition '…': every rate is 0; for no switching leave the rates out." Choose **No switching** instead. A row of zeros is allowed: that population is never left.
+
+With either way of switching, a rate between two places that never touch stops the build: see [Places and switching](#where-in-the-cell). With an exchange rate, every pair has a rate as long as every share is above 0.
+
+#### Spread between replicates
+
+**Spread between replicates (log SD)** makes replicates differ as real cultures do. Each replicate draws its own factor, whose logarithm has this standard deviation, and multiplies the first population's binding by it. At 0.1, a typical replicate's factor is within about 10 % of 1. It takes 0 to 3, and is 0.1 in the starting set. At 0, every replicate uses the same values, though its cells and molecules are still drawn afresh.
+
+"Binding" means the first population in the condition's list, whatever it is. With switching, the factor multiplies the rates into it; without, it tilts its share and rescales the others. Put the population you want to vary, usually the bound one, in the first row on [Populations](#populations). The truth records each replicate's factor.
+
+The spread shows even for a condition with one population, but has no effect there.
+
+#### Adding and removing populations
+
+The settings here follow the populations you set on Populations:
+
+- Adding a population adds a row and a column of 1 per s to the grid, and keeps the rates you typed. It also makes every share even again, which changes the rates an exchange rate gives.
+- Removing a population removes its row and column, and makes the shares even.
+- Removing a population down to one sets the condition to **No switching**. Adding one back doesn't bring the old choice back.
+
+#### The switching diagram
+
+The diagram shows the condition on show. Each population is a circle, larger for a larger share, with its name, D and share beside it, and how long a molecule stays in it on average. Each arrow is a rate, labeled in per s. A molecule stays in a population for one over the sum of its rates out, on average. With **No switching**, the diagram has circles and no arrows.
+
+The diagram shows the rates you set. It doesn't show the pilot's adjustment, the spread between replicates, or that a rate into a place applies only inside it.
+
+#### What the truth records
+
+For each condition, the truth records the rates you declared and the shares they hold. Counted from the simulated molecules, it also records the share of steps in each population, the switches from frame to frame, and the rates they give. The counted rates miss a switch that goes and comes back within one frame.
+
+For tracks, each replicate of a condition that switches also records its rates after the spread (and after the pilot, where one ran), how much each pair of places overlaps, and, with a pilot, the shares it reached. A movies build doesn't write these.
+
+#### Next
+
+Set a change after an addition on [Kinetics](#kinetics), or go straight to [Build](#build).
+
+### Kinetics
+
+*Simulate a change after an addition: each movie at its own time, and the populations moving from before to after.*
+
+**Kinetics** is where you simulate a compound added to the culture. Each movie of a replicate is recorded at its own time, and after a delay the populations move from their values before the addition to their values after. Use it to test the analysis's [Kinetics](#kinetics) page on a response whose shape you know. Each condition has its own kinetics, and it's off unless you turn it on or start from the example **A kinetics experiment**.
+
+#### Turn it on
+
+The card **Kinetics in** and the condition's name holds the settings for the condition on show. Select **A change after an addition** to turn it on.
+
+Turning it on fills in a schedule and copies the condition's populations as the values after the addition, so nothing changes until you edit them. Clearing the checkbox discards the schedule and every value after the addition. Turning it on again starts from the defaults.
+
+> **Check this.** The values after the addition are a copy taken when you turn Kinetics on. If you later change a D, a share, or a rate in the grid on Switching, the values after keep the old numbers, so at the addition the population goes back to them. Set the populations first, then turn Kinetics on, or check the table after every change.
+
+#### The schedule
+
+**Movie times (min)** holds one time per movie of a replicate, in minutes since the addition, separated by commas or spaces. A negative time is before the addition, a baseline movie. The first time belongs to each replicate's first movie, the second to the second, and so on, and every replicate uses the same schedule.
+
+Turning Kinetics on fills in as many times as **Movies per replicate** on Build: for the default 10 movies, `-6, -4, -2, 0.5, 1.5, 3, 5, 7, 10, 14`. Type your own to match your experiment.
+
+Two rules keep the schedule usable, and SMTracker lists a problem when either breaks:
+
+- There must be exactly one time per movie. If you change **Movies per replicate** after turning Kinetics on, the schedule doesn't follow: retype it.
+- Two movies can't overlap in time. Each movie lasts **Frames per movie** times **Frame interval** on Camera and movie (by default 1000 frames at 20 ms, so 20 s), so times must be at least that far apart, in any order. The default schedule's closest times are 1 minute apart, so it overlaps once a movie is longer than 60 s, for example over 3000 frames at 20 ms.
+
+> **Refused.** "Kinetics: 'a, 2' is not a list of minutes (write -6, -2, 0.5, 3)." Text in **Movie times (min)** that isn't a list of numbers stops SMTracker from reading the whole set, for every condition. The problem list then shows only this problem, and the summary and the picture go blank. **Save recipe…** says "Not saved:". Correct the list.
+
+#### The response
+
+Every value that changes follows one response curve (shares and rates in steps of a twentieth of the change): nothing until the delay, then half of the change one half-time later, and the rest after that, as an exponential approach.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Delay (s)** | How long after the addition the change starts, in seconds. | 20 s |
+| **Half-time (s)** | How long after the delay half of the change is made, in seconds. | 120 s |
+| **Onset spread between replicates (s)** | How much the start of the response varies from one replicate to the next, as a standard deviation in seconds. | 10 s |
+| **Onset spread between cells (s)** | How much it varies from one cell to the next, as a standard deviation in seconds. | 15 s |
+
+Half the change is made at the delay plus the half-time, 140 s with the defaults, not at the half-time alone. So the half-time the analysis reports should come out near 140 s, not 120 s.
+
+Set the delay and the half-time to the response you expect in your own data. Leave the onset spreads at their defaults unless you want a sharper (lower) or smoother (higher) culture response.
+
+The spread between replicates set on Switching applies to the values after too. The onset spreads shift each replicate's and each cell's response in time, so the culture's response is smoother than any one cell's, as in a real culture. At 0, every cell responds at the same moment.
+
+#### The values after the addition
+
+The table **After the addition** has one row per population, in the same order as on Populations, with its **D (µm²/s)** and **Share** after the addition. A population keeps its name and its place in the cell.
+
+- D moves from its value before to its value after along the response, within every track.
+- Without switching, the share after is the share of molecules that appear at that time: each molecule draws its population when it first appears, and keeps it.
+- With **Shares and an exchange rate**, the rates after follow from the shares after at the same exchange rate, with their own [pilot](#switching) when a population lives in a place.
+- With **A rate between every pair**, the table has no Share column. Type the rates after in the grid **Rates after the addition (per s)** instead, which works as on [Switching](#switching).
+
+The shares after must add up to 1. Unlike on Populations, no line under them adds them up, so a wrong total shows only as a problem in the footer.
+
+Adding a population while Kinetics is on gives it a D of 1 µm²/s after the addition, and sets every share after to the same value. Removing one does the same.
+
+##### A mock addition
+
+Select **A mock: the addition changes nothing** for a control condition that is imaged on the same schedule but doesn't respond. The table is hidden, and the build uses the values before as the values after. The values you typed come back if you clear it, but a saved recipe doesn't keep them. Pair it with a condition that does respond, as the example **A kinetics experiment** on [Start](#start) does: its *mock* condition is what the analysis's **Compare with a mock addition (optional)** takes.
+
+#### The kinetics picture
+
+The picture on the right, **After the addition**, shows the response curve against minutes since the addition, with a dashed line at the addition and a dot where half the change is made. Gray bands mark each movie, from its time to its end. Under it, each population has a bar before and a bar after, with its share and its D.
+
+The curve leaves out the onset spreads. With **A rate between every pair**, the bars after show the shares before.
+
+#### What the truth records
+
+For a condition with kinetics, the truth adds:
+
+- the kinetics settings and the addition times, and for tracks the response rule;
+- in `truth/<condition>_localisations.csv.gz`, each localization's time since the addition (the movie's clock), its response (with the onset spreads), and its D at that moment;
+- `truth/<condition>_kinetics.csv`: in 10 s bins since the addition, the number of localizations, the mean response, and each population's counted share and mean D. It's written for a mock too.
+
+The truth's declared values are the values before the addition, and its counted shares cover the whole course. In the analysis, **Compare with the simulation's truth…** says so for a condition that changes, and points to the 10 s file.
+
+Each replicate's addition is at 10:00 on its own day, starting on 1 January 2026. SMTracker writes the addition times where the analysis's Kinetics page reads them. Tracks get a file with each movie's start time; for movies, each camera file holds its own start time.
+
+#### Next
+
+Set the cells on [Cells and field](#cells-and-field).
+
+### Cells and field
+
+*Set the cells' size, how many sit in a movie's field, and how many molecules each cell shows.*
+
+**Cells and field** is where you set the cells every movie holds: how long and wide they are, how many sit in a field, and how many molecules each shows. Every condition shares these settings, so this page has no condition row. They're the same for tracks and movies.
+
+#### Cells
+
+The card **Cells** sets the cells. Each cell is a capsule, a cylinder with round caps, and its length is measured from tip to tip.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Cell length, mean** | The average length a cell is drawn with, in µm. | 3.6 µm |
+| **Cell length, spread (SD)** | How much cell lengths vary, as a standard deviation in µm. At 0, every cell has the mean length. | 0.5 µm |
+| **Shortest cell** | The shortest a cell can be, in µm. It must be at least the cell's width. | 2.6 µm |
+| **Longest cell** | The longest a cell can be, in µm. | 5.0 µm |
+| **Cell width** | The width of every cell, in µm. All cells have the same width. | 0.9 µm |
+| **Molecules move in** | *3D, the cell's volume*: molecules move in the whole cell, and the camera sees them from above. *2D, its projection*: molecules move only in the flat slice through the cell's middle. | *3D, the cell's volume* |
+| **Cells per movie** | How many cells each movie holds, from 1 to 60. Every movie has exactly this many. | 6 |
+| **Molecules per cell (mean)** | How many molecules each cell shows over the whole movie. | 16 |
+| **Molecules per cell, spread (log SD)** | How much the number of molecules varies from cell to cell beyond chance. At 0, cells differ only by chance. | 0 |
+
+Change the cell size to match the bacterium you model, and the molecules per cell to match how dense your own movies are. Every example on Start uses these defaults, and using one puts every setting on this page back to them.
+
+##### Cell length
+
+Each movie draws its cells' lengths around the mean, with the spread you set. A length shorter than **Shortest cell** or longer than **Longest cell** becomes that limit. So with a wide spread, many cells sit exactly at one of the limits. The mean must lie between the shortest and the longest cell, or you can't build. The shortest cell also limits the poles on Where in the cell: two pole depths must fit in it, so lowering **Shortest cell** can list a problem there.
+
+The length also sets each cell's nucleoid: one lobe in a cell shorter than 3.8 µm, two from 3.8 µm. With the defaults, a set has cells of both kinds. The picture on Where in the cell shows one cell at the mean length, so at the default 3.6 µm it shows one lobe, even though the build's longer cells have two. For how the nucleoid holds its molecules, see [Where in the cell](#where-in-the-cell).
+
+##### Cell width
+
+The width also limits places on Where in the cell: **Membrane shell** must be thinner than half the width, and a focus (**Focus radius**) narrower than the cell. You put those problems right on Where in the cell. This page lists them too, with a button that goes there, and so does Build.
+
+##### 3D or 2D
+
+Choose *3D, the cell's volume* to model a real cell, as the default does. Choose *2D, its projection* to keep every molecule in the focal plane. In 2D, places are flat: the membrane is a band along the outline. For movies, **Focal depth (0: all in focus)** on Camera and movie blurs a molecule by its depth in the cell, so in 2D it blurs nothing.
+
+##### Molecules per cell
+
+Each cell's number of molecules is a random draw around the mean, so it varies from cell to cell even at spread 0. A spread above 0 adds variation between cells, as uneven expression does. The number doesn't depend on the cell's size: a short and a long cell get the same number on average.
+
+The spread is a log SD: at 0.5, about two in three cells have between 0.6 and 1.6 times the typical number, before chance. With a spread above 0, the value you type is the median, not the mean, despite the label: the mean comes out higher, by about 65 % at a spread of 1.
+
+A cell's molecules don't all show at once. Each appears at a random frame and bleaches after about **Mean frames before bleaching** frames (on Camera and movie), so most frames show none of a cell's molecules: at the defaults, a cell shows a molecule in about one frame in four. For tracks, a molecule visible for fewer frames than **Shortest track kept (tracks only)**, also on Camera and movie, is dropped and isn't counted in the truth. At the defaults about three in four are kept, so a cell gives about 12 tracks, not 16.
+
+> **Refused.** "Condition '…', replicate 1: no molecule stays visible for 5 frames; raise the molecules per cell or the bleaching time." With very few molecules, a replicate can end up with no molecule left, and the build stops. Raise **Molecules per cell (mean)** or **Cells per movie**. For this and the other failures a build can stop on, see [When a build stops](#build) on Build.
+
+#### The field
+
+The card **The field** sets a movie's size in camera pixels: **Field width** and **Field height**, each from 16 to 4096 px. Both default to 128 px, which at the default 106 nm pixel is 13.6 µm across. Match your own camera's field, or make it smaller to write less data.
+
+The field's size in µm is its pixels times the **Pixel size** on Camera and movie, so changing the pixel size there changes how many cells fit here. For movies, the field is each camera file's size, so it also sets how much the set writes: the summary on Start and Build says about how much.
+
+SMTracker places each movie's cells at random positions and angles, never touching each other or the field's edge: each cell stays at least 0.3 µm from the edge, and more than 0.25 µm from its neighbors.
+
+The field's shorter side must be at least 1 µm longer than **Longest cell**. Otherwise SMTracker lists a problem, and you can't build: "The field (13.6 x 13.6 um) is too small for cells up to 15 um long."
+
+#### One field
+
+The picture on the right shows one field as a build places its cells, drawn to scale in pixels, with a 5 µm scale bar and the field's size in pixels and µm. It redraws a moment after you stop changing settings.
+
+When the cells don't fit, the field is empty, with the reason in red. Build then shows the same reason in orange: "Cells and field: 6 cells of up to 5 µm do not fit this field: fewer or shorter cells, or a larger field."
+
+> **Check this.** A field the cells don't fit is only a warning, so you can still click **Build**. But a build places new cells for every movie and stops at the first field they don't fit, with "Not built: GeneratorError:" in its log. The warning comes from one sample field and refreshes only on this page, so come back after changing **Pixel size**. Leave room: fewer or shorter cells, or a larger field.
+
+#### Next
+
+Set the frame interval, the pixel size and the camera on [Camera and movie](#camera-and-movie).
+
+### Camera and movie
+
+*Set the frame interval, the pixel size and the movie's length and, for movies, the camera and everything that makes a real movie imperfect.*
+
+**Camera and movie** is where you set how each movie is recorded: the frame interval, the pixel size, the movie's length and how fast molecules bleach. For movies, it also sets the camera and the imperfections of a real movie, from shot noise to blinking. Use them to test detection and linking on movies as hard as your own. Every condition shares these settings.
+
+What the page shows depends on **What to build** on [Start](#start). With **Tracks**, it has the card **Camera and movie** and a note that tracks have no camera. With **Movies**, the card **Movie imperfections** appears under it.
+
+#### Camera and movie
+
+The card **Camera and movie** sets the recording for both tracks and movies. The last two rows show only for tracks.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Pixel size** | The size of one camera pixel in the sample, in nm. It sets the field's size in µm, and for movies the spot's width in pixels. | 106 nm |
+| **Frame interval** | The time between frames, in ms. | 20 ms |
+| **Exposure (0: the whole frame)** | How long each frame is exposed, in ms. Shorter than the frame interval leaves dead time, in which molecules still move. At 0, the whole frame is exposed. | 0 |
+| **Frames per movie** | The movie's length in frames, from 10 to 100000. | 1000 |
+| **Sub-steps per frame (motion blur)** | How many positions a molecule takes within one frame, from 1 to 50. At 1, there is no motion blur. | 5 |
+| **Mean frames before bleaching** | How long a molecule stays visible, on average, in frames. Each molecule appears at a random frame and bleaches after a random number of frames with this mean: most bleach sooner, a few last much longer. | 15 |
+| **Localisation error (tracks only)** | The localization error added to every track position, in nm, in x and in y. | 25 nm |
+| **Shortest track kept (tracks only)** | The fewest localizations a track needs to be written, from 2 to 1000. Shorter tracks are dropped and aren't counted in the truth. | 5 |
+
+Match the frame interval, pixel size and exposure to your microscope, so the set tests the analysis at the settings you use. Set the bleaching time and the shortest track to what your own tracks show: they set how long the tracks are, and so how many steps each fit gets. The frame interval and pixel size also set the *linking limit*, the fastest D that linking still reads well (see [The linking limit](#the-linking-limit)). A longer movie writes more data: for movies, the summary on Start and Build says about how much.
+
+##### Exposure and sub-steps
+
+Each frame is split into sub-steps, and the exposure covers a whole number of them. So the exposure must be a multiple of the frame interval divided by the sub-steps: with the defaults, 4, 8, 12, 16 or 20 ms. Any other value is a problem, for example "An exposure of 10 ms in a 20 ms frame must cover a whole number of the 5 sub-steps." Raise **Sub-steps per frame (motion blur)** for a finer choice.
+
+For tracks, each position is the average of the exposed sub-steps, plus the localization error. For movies, each exposed sub-step is drawn as its own spot with an equal share of the frame's photons, so a fast molecule is smeared and dimmer.
+
+##### Tracks: the localization error
+
+Tracks have no camera, so their error is the one you set here. Set it to what your own localizations show; at 0, a bound molecule reads a D of exactly 0. The written cell outlines are drawn three localization errors outside the true cell wall, 75 nm at the default. For movies with **Movies: write the true outlines beside them** selected, they use this value too, even though movies hide this setting. The truth always holds the exact outlines.
+
+If every molecule of a replicate bleaches before **Shortest track kept (tracks only)**, the build stops. Raise **Mean frames before bleaching** here, or the molecules per cell on [Cells and field](#cells-and-field).
+
+#### Movie imperfections
+
+The card **Movie imperfections** sets everything between the molecules and the camera file. In a movie, the localization error isn't set: it comes from the photons, the background and the spot's width, as in a real movie. Shot noise is always on.
+
+##### Presets
+
+Start from a preset, then change any value.
+
+| Preset | What it sets |
+| --- | --- |
+| *Clean: a camera's noise only* | The Nikon 2 camera, 127 photons per molecule per frame, a background of 4.81 photons/px, and no other imperfection |
+| *Nikon 2, as measured* | The same camera, photons and background, with a beam of 80 px, autofluorescence, haze, a focal depth of 0.35 µm, blinking and a brightness spread |
+| *Nikon 1, as measured* | The Nikon 1 camera, 171 photons, a background of 2.6 photons/px, with autofluorescence, haze, a focal depth of 0.35 µm, blinking and a brightness spread |
+
+Choose a preset from **Start from** to fill in its values. The built-in presets set the camera, the photons and every imperfection, but leave the emission wavelength, the numerical aperture and your own camera's values as they are. A preset of your own keeps and restores those too. In the two measured presets, the blinking and the brightness spread are tuned so the movies look like real ones, starting from measured gaps in real tracks.
+
+The first time you open the window, **Start from** shows *Nikon 2, as measured*, but the values underneath are those of *Clean: a camera's noise only*. After a build, the window opens on the form you last built. After you load a recipe, **Start from** shows *Nikon 2, as measured* whatever the recipe's values are. Choose *Nikon 2, as measured* again to get its values. Choosing the preset already shown also applies it again and undoes your edits.
+
+To keep your own values, type a name beside **Save as my preset**, then click the button. Your preset joins the list, and SMTracker remembers it at once, in every later session. A built-in preset's name is refused: "… is a built-in preset's name; choose another." To delete one of your presets, choose it from **Start from** and click **Remove**: the list goes back to *Clean: a camera's noise only*, but the values stay as they were.
+
+> **Check this.** Saving under a name you've used before replaces that preset without asking. To keep both, choose a new name.
+
+Using an example on Start keeps every value of this card and the preset.
+
+##### The camera
+
+**Camera** chooses how photons become counts. Defaults to *Nikon 2 (EMCCD, measured)*. Choose *My own camera (the values below)* to match a camera that isn't listed.
+
+- *Nikon 2 (EMCCD, measured)* and *Nikon 1 (EMCCD, measured)*: two measured EMCCD cameras, with their offset, gain and noise built in.
+- *My own camera (the values below)*: shows four more fields, **Own camera: offset**, **Own camera: EM gain (1: sCMOS)**, **Own camera: electrons per count** and **Own camera: read noise**. At an EM gain above 1, the EM register's excess noise is added; at 1, the camera behaves as an sCMOS with no excess noise.
+
+##### The optics and the signal
+
+These set how bright a molecule is and what lies behind it.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Emission wavelength** | The wavelength the molecules emit at, in nm. With the numerical aperture, it sets the spot's width. | 517 nm |
+| **Numerical aperture** | The objective's NA. The spot's width is 0.285 times the wavelength over the aperture: about 99 nm at the defaults. | 1.49 |
+| **Photons per molecule per frame** | How bright a molecule is, before the camera. | 127 |
+| **Background** | Photons per pixel per frame everywhere, in photons/px. | 4.81 |
+| **Background change over the movie** | How the background changes from the first frame to the last, as a fraction: -0.3 falls by 30 %. It changes only the background, not the glow in the cells. | 0 |
+| **Beam width (0: evenly lit)** | A Gaussian beam at the field's center, its width in px. It averages to 1 over the field, so the middle is brighter than the values you typed and the edges dimmer. It shapes the molecules, the background, the haze and the autofluorescence alike. At 0, the field is evenly lit. | 0 |
+
+##### Glow in the cells
+
+These add light inside the cells that isn't from your molecules.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Autofluorescence in cells** | Extra photons per pixel per frame inside every cell. | 0 |
+| **Autofluorescence half-life (0: no fading)** | How many frames the autofluorescence takes to halve. At 0, it doesn't fade. | 0 |
+| **Autofluorescence, spread between cells** | How much the autofluorescence varies from cell to cell, as a coefficient of variation. | 0 |
+| **Haze in cells** | A steady glow inside every cell, in photons/px, for the out-of-focus and unresolved molecules. It doesn't fade. | 0 |
+
+##### The molecules
+
+These change how each molecule looks from frame to frame.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Focal depth (0: all in focus)** | The depth, in µm, over which a spot widens away from the focal plane. A molecule above or below the cell's axis is wider and dimmer at its peak. At 0, every molecule is in focus. | 0 |
+| **Blinking: chance to go dark** | The chance, each frame, that a visible molecule goes dark. A dark molecule shows nothing but still moves. At 0, nothing blinks. | 0 |
+| **Blinking: chance to come back** | The chance, each frame, that a dark molecule comes back. | 0.4 |
+| **Brightness spread** | How much each molecule's brightness varies beyond shot noise, as a coefficient of variation. | 0 |
+| **Brightness changes over** | How many frames a molecule's brightness takes to change. At 0, it changes independently every frame. | 2 |
+
+With **Molecules move in** set to *2D, its projection* on Cells and field, **Focal depth (0: all in focus)** has no effect.
+
+Start from *Clean: a camera's noise only* to test the analysis against shot noise and the camera alone, then add one imperfection at a time to see what each costs. Blinking breaks tracks, and a focal depth makes a membrane population in 3D look dimmer, on average, than one on the axis.
+
+#### One frame
+
+For movies, the picture on the right renders a small field, at most 96 × 96 px, as a build does. It shows the molecules blurred over the exposure, the background, the beam, the glow in the cells and the camera's noise. Its molecules are placed for the condition you last picked on Populations, Where in the cell, Switching or Kinetics. It redraws a moment after you stop changing settings, and the same settings always draw the same picture.
+
+It doesn't show blinking, the brightness spread, the background change or the autofluorescence fading, because it's one frame. Few molecules are visible at once, so at the defaults most cells show only one.
+
+With **Tracks**, the picture says "Tracks are written without a camera: choose Movies on Start to see a frame."
+
+##### Expected precision
+
+Under the picture, for movies, a line gives the expected precision of a still molecule: about 21 nm at the defaults (the *Clean: a camera's noise only* values). It comes from the photons, the background, the glow in the cells and the spot's width. A moving molecule is blurred over the exposure, so it reads worse. The estimate leaves out the beam, the focal depth and the read noise. At an EM gain above 1 it counts the EM register's excess noise, so on your own camera at gain 1 it reads about 30 % lower. For tracks, the line repeats the localization error you set.
+
+##### The linking limit
+
+For movies, a warning appears when a population is too fast to link well. The warning assumes linking accepts steps up to 5 px, so longer steps are lost and a fast population reads slower than it is. The linking limit is the fastest D that still reads within a tenth of its true value: about 0.97 µm²/s at the default 20 ms and 106 nm. So the starting set's free population, at D 1 µm²/s, already gets the warning.
+
+The warning names each condition whose fastest D passes the limit, counting a D after an addition on Kinetics. It's a warning, not a problem: you can still build, and the same warning shows on Build. To stay under the limit, shorten **Frame interval**. Or keep it, and use a wider linking distance when you track the movies in Image preparation + Tracking: the 5 px is only the warning's assumption.
+
+#### Next
+
+Check the set and build it on [Build](#build).
+
+### Build
+
+*Set the replicates, the seed and the set's name, choose where the set is written, and build it.*
+
+**Build** is where you set how many replicates and movies each condition gets, name the set, choose its folder, and build it. It also lists every problem on every page, so you can check the whole set in one place before you build. Nothing is written to disk until you click **Build**.
+
+#### Replicates and name
+
+The card **Replicates and name** sets what's the same for every condition. The defaults below show only the first time: after a build, the window opens on the settings of the last build. Every replicate is built independently of every other, within a condition and across conditions.
+
+| Control | What it does | Default |
+| --- | --- | --- |
+| **Name of the set** | The set's name. It names the suggested folder and shows under **Simulated data** in the sidebar. It doesn't name the condition folders: those take the condition names. | *example set* in the starting set |
+| **Replicates per condition** | How many times each condition is simulated, from 1 to 50. Each replicate draws its own factor for the spread between replicates, set on [Switching](#switching). | 3 |
+| **Movies per replicate** | How many movies (for tracks, track files) each replicate has, from 1 to 200. | 10 |
+| **Seed (same seed, same set)** | Where the random draws start, from 0 to 2147483647. | 1 |
+| **Movies: write the true outlines beside them** | For movies only: writes each movie's cell outlines beside it, so you can skip segmenting. Clear it to test the cell outlines too. Tracks always get outlines. | Selected |
+
+Match your own experiment: as many replicates and movies as you usually record. More of either makes the build slower and, for movies, larger.
+
+Each replicate gets its own imaging day in the analysis, so the analysis treats it as one of your own replicates. Movies are numbered across the condition: with 10 movies per replicate, replicate 1 holds `series001` to `series010`, replicate 2 `series011` to `series020`.
+
+With Kinetics on, each movie needs its own time in **Movie times (min)**. Kinetics fills in a time for each movie when you turn it on. If you change **Movies per replicate** afterward, Kinetics lists a problem until you give one time per movie ([Kinetics](#kinetics)).
+
+##### The seed
+
+The same recipe with the same seed builds the same set, draw for draw. Every random draw in a build comes from the seed. The build goes condition by condition and replicate by replicate, and each replicate draws its cells, its molecules, their motion and switches, then the errors or the camera noise. Foci placed at random draw from their own stream for each movie, also started from the seed. So changing almost any other setting changes the draws after it, even with the same seed. To build a second, independent set with the same settings, change the seed.
+
+The page pictures don't use the seed: the field and the camera frame always draw the same way.
+
+#### Where it is written
+
+The card **Where it is written** holds the set's folder. A set is always written into a new folder, never over one.
+
+SMTracker suggests the folder: the last folder you chose, or `Documents` in your home folder, with the set's name added. The suggestion follows the name as you type it, with characters other than letters, digits, spaces, `_`, `.` and `-` turned into spaces, and follows a loaded recipe or an example, until you type in the folder field yourself. After that it stays as you typed it, until you click **Choose…**.
+
+**Choose…** picks the parent folder: SMTracker adds the set's name under it. SMTracker remembers that folder for next time; a folder you type isn't remembered.
+
+The folder must be set and must not exist yet, or you can't build. Without a folder, the problem reads "Choose where the set is written." For a folder that exists, it gives the path, then "exists: choose a new folder (a set is never written over one)." Right after a build, the folder exists, so this problem shows at once: give the next set a new name, or a new folder if you typed one.
+
+#### Check and build
+
+The card **Build** lists every problem in the set, one per line, as the page's name and the problem, for example "Populations: Condition 'condition 1': the shares add up to 0.900, not 1." Under the list, each page with problems has its own button, such as **Go to Populations**.
+
+One kind of problem hides the others: text SMTracker can't read, in **Movie times (min)** on Kinetics or **Foci positions (fractions of the length)** on Where in the cell. The list then shows only that one, and the rest appear once you correct it. Problems with the folder, and the few that belong to no page, such as the number of replicates, show on Build itself with no button.
+
+On the right, **What will be built** shows the summary, the same as on [Start](#start), and any warnings in orange. A warning doesn't stop you from building:
+
+- a population at foci faster than D 0.1 µm²/s, which reads near the localization floor ([Where in the cell](#where-in-the-cell));
+- for movies, a population faster than the *linking limit*, which the analysis reads too slow ([Camera and movie](#camera-and-movie));
+- cells that don't fit the field ([Cells and field](#cells-and-field)). SMTracker checks this only while Cells and field is shown, so the warning appears here only after you've been there, and no warning doesn't prove the cells fit. The build may stop on this one.
+
+##### Clear every problem
+
+Click a **Go to** button, such as **Go to Populations**, and fix the problems listed for that page. For a folder problem, choose a new folder. **Build** stays grayed out while any problem is left.
+
+##### Build
+
+Click **Build**. SMTracker remembers the settings, then builds in the background. A progress card, **Building the set**, counts finished replicates against the total, with the time so far and about how long is left. The activity line says "Building…".
+
+##### Open the set
+
+Click the button that appears when the build ends: **Open in analysis** for tracks, or **Open in image preparation + tracking** for movies. The activity line says "Built:" and the folder.
+
+The window stays usable while a build runs, and you can go on editing, but the build uses the settings as they were when you clicked **Build**. There is no way to cancel a build, and SMTracker won't close the window until it ends.
+
+**Open in analysis** closes this window and opens the analysis's start screen, with the set first among the recent folders: open it from there. **Open in image preparation + tracking** opens the set's folder directly in Image preparation + Tracking. The button stays until the next build, and always opens the set just built.
+
+> **In the app.** The button's name is set when the build ends, but which stage it opens follows the **What to build** choice on Start at the moment you click. If you build tracks, then choose **Movies** on Start, **Open in analysis** opens Image preparation + Tracking. Click the button before you change Start.
+
+#### The log
+
+Click **Show the log** to see what the build does. It starts with a description of the set, then one line per replicate. For tracks, each line gives the number of tracks and each population's counted share of steps; for movies, the molecules rendered. It ends with "Built:" and the folder, or "Not built:" and the reason. The log is cleared at each build.
+
+#### When a build stops
+
+A build that fails stops at once, opens the log, and says "Not built:" on the activity line. SMTracker builds into a folder named after the set with `.partial` added, and renames it only at the end, so a failed build leaves nothing behind. Some problems can only be found while building:
+
+| Log message, after "Not built: GeneratorError:" | Cause | What to do |
+| --- | --- | --- |
+| "6 cells of up to 5 um do not fit a field of 128 x 128 pixels: …" | A movie's cells didn't fit its field | Lower **Cells per movie** or **Longest cell**, or enlarge the field, on [Cells and field](#cells-and-field) |
+| "Condition '…', replicate 1: no molecule stays visible for 5 frames; …" | Tracks: too few molecules, or they bleach too fast. Movies: no molecule was drawn | Raise **Molecules per cell (mean)** or **Mean frames before bleaching**, or for tracks lower **Shortest track kept (tracks only)** |
+| "Condition '…', series001: no track long enough." | Tracks: a movie has no track to write | Raise **Molecules per cell (mean)** or **Mean frames before bleaching**, or lower **Shortest track kept (tracks only)** |
+| "Condition '…': population 1 (…) can never switch to population 2 (…): their regions do not overlap." | A rate between two places that never touch | See [Where in the cell](#where-in-the-cell) |
+| "A population's region is too small to place molecules in (try a larger region)." | A place too small for its molecules | Enlarge the place on Where in the cell, or widen the cells |
+| The folder's path, then "exists: a simulated set is built into a new folder, never over one." | Something created the folder since you chose it | Choose a new folder |
+| The folder's path with `.partial`, then "is left from a build that stopped: remove it first." | SMTracker quit during an earlier build | Delete the `.partial` folder |
+
+#### What a build writes
+
+A build writes one folder: the set. At its top it holds `recipe.json` and the `truth` folder ([Overview](#5-simulated-data)); under it, one folder per condition, named after the condition.
+
+| In each condition's folder | Tracks | Movies |
+| --- | --- | --- |
+| `trackmate/seriesNNN.xml` | One TrackMate file per movie, already linked | |
+| `raw/seriesNNN.stk` | | One camera file per movie, with its recording time |
+| `phase/seriesNNN.tif` | | One phase image per movie |
+| `cell_meshes/seriesNNN.mat` | The cell outlines, three localization errors wider than the true cells | The same, if **Movies: write the true outlines beside them** is selected |
+| `day_map.json` | Each movie's replicate, as its imaging day | Same |
+| `bleaching/crops.json` | Every frame of every movie kept, with the pixel size and frame interval | Same, with the emission wavelength and numerical aperture |
+| `kinetics_additions.json` | With kinetics: when the compound was added | Same |
+| `simulated_movie_starts.json` | With kinetics: when each movie started | |
+
+The size estimate on Start and Build counts only the camera files. To rebuild or share the set, use its `recipe.json`. For how, see [Overview](#5-simulated-data).
+
+#### Next
+
+For tracks, open the set in the analysis and compare a fit with the truth, as described in [The workspace](#the-workspace). For movies, track them first in [Image preparation + Tracking](#2-image-preparation-and-tracking).
+
+## 6. Reference
 
 ### How SMTracker works
 
@@ -3348,7 +4149,7 @@ SMTracker 3 is a new Python implementation of the earlier MATLAB SMTracker, whic
 - **The number of states is a decision.** BIC recommends; whether a third state is biology or localization-error heterogeneity is for you to judge and record.
 - **Run QC first.** Differences in tracker, replicates, track length, outlines or crowding can change fractions on their own.
 
-## 6. Help
+## 7. Help
 
 ### When something is refused
 
@@ -3377,6 +4178,32 @@ Every refusal names what is missing, in the window that refuses. The wording in 
 ### Changelog
 
 *What changed in each version of SMTracker.*
+
+#### SMTracker 3.0.2
+
+*Released in December 2026.* [Download](https://github.com/longestgiraffe/smtracker/releases/tag/v3.0.2)
+
+Answers to the open questions about 3.0.1 that came up while this manual was written. Results of 3.0.1 stay the same, except where an item says otherwise.
+
+- **Fixed: the hidden Markov model failed with four states** ("list index out of range"). It now offers 2 states, 3 states and Best, which stops at three; more than three states were never tested. A saved setting of four states returns to two, and the dialog says so ([HMM](#hmm)).
+- **Replace keeps earlier tracking results safe.** Before a replacing run, with TrackMate or u-track, the condition's earlier results move into `backups/` in the condition folder. A movie the run did not track, because it was stopped or failed, gets its earlier results back. Before, a stopped run left old and new tracks side by side, and the analysis read both ([Track](#track)).
+- **TIFF movies are found.** A TIFF with two or more frames counts as a movie, loose in a folder or in `raw/`, as `.nd2` and `.stk` files do. A TIFF records no frame interval or NA, so type them on Calibration & save.
+- **Cell outlines:**
+  - A classical run draws what its preview shows: it uses the Cell width you set and the same size and border filters. Outlines differ slightly from 3.0.1's.
+  - Segmenting over a field clears its "corrected by hand" mark. With Replace, a field where no cells are found has its old outline moved to `backups/`.
+  - A phase model also reads the fluorescence image when there is one, so the fill and alignment checks run.
+  - The outlines batch uses the GPU as Options says, also in a window where no folder was opened.
+  - *Train here* scores the new model against its base model on the held-out fields and saves the scores with the model. The trainer can use only the fields corrected in the editor, empties the old training set before it builds a new one, and accepts a single condition folder ([Train a model](#train-a-model)).
+- **Tracking:**
+  - Emptying a number on Detect & link returns it to its measured, derived or standard value. Clicking into a measured threshold no longer fixes it for every movie.
+  - Calibration & save counts the ranges as saved once they are written, even if a projection fails afterwards.
+  - Both batches name the movies that sit loose beside the condition folders.
+- **Analysis:**
+  - Shared clusters are numbered from the slowest by their fitted D, as a condition clustered alone is. The numbering can differ from 3.0.1's ([Clustering](#clustering)).
+  - The MSD overview's exported figure shows the same error bars as the overview.
+  - The QC card that shows each movie's share of localizations with a neighbor is called **Neighbor share**.
+  - Help texts that disagreed with the program now say what it does, for example that a chunk needs at least three movies and that a population under 5 % is flagged, not dropped.
+- **Simulated data:** a Stop button for a running build; problems shown before Build for cells that don't fit the field, regions that never overlap, and two populations with the same name; Undo after *Use this*; shares kept in proportion when you add or remove a population; movie builds write the full switching truth; and *Molecules per cell* is labeled the median, which it always was ([Simulated data](#5-simulated-data)).
 
 #### SMTracker 3.0.1
 

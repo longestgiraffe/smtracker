@@ -61,7 +61,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .rawmovie import ACQUISITION_SUFFIXES, discover_raw_movies
+from .rawmovie import ACQUISITION_SUFFIXES, acquisition_files, discover_raw_movies
 
 __all__ = [
     "OrganiseError",
@@ -184,8 +184,8 @@ def plan_layout(folder) -> LayoutPlan:
 
     The acquisition/companion split is `rawmovie.discover_raw_movies`' rule and not a
     second copy of it: a `.tif` is a companion only when an acquisition of the same stem
-    sits beside it. A folder of `.tif` stacks alone is therefore left entirely alone,
-    which is right: those are already-extracted movies, not phase snapshots.
+    sits beside it, or when it is one page beside movies. A TIFF STACK is an acquisition
+    (`rawmovie.acquisition_files`; 4 Dec 2026) and is filed into ``raw/`` like an `.nd2`.
     """
     folder = Path(folder)
     if not folder.is_dir():
@@ -204,19 +204,17 @@ def plan_layout(folder) -> LayoutPlan:
                    f"{RAW_SUBFOLDER}/{RAW_SUBFOLDER}/.",))
 
     raw_dir = folder / RAW_SUBFOLDER
-    organised = raw_dir.is_dir() and any(
-        p.suffix.lower() in ACQUISITION_SUFFIXES for p in raw_dir.iterdir()
-        if p.is_file())
+    organised = raw_dir.is_dir() and bool(acquisition_files(raw_dir))
 
     try:
         kept, companions = discover_raw_movies(folder)
+        found = set(acquisition_files(folder))
     except Exception as exc:                           # noqa: BLE001 - re-raised named
         raise OrganiseError(f"cannot list {folder}: {type(exc).__name__}: {exc}")
 
-    # Only ACQUISITIONS are filed. `kept` also contains bare `.tif` stacks when no
-    # acquisition shares their stem, and those are movies in their own right - filing
-    # them under `raw/` would rename a prepared stack into an acquisition.
-    acquisitions = [p for p in kept if p.suffix.lower() in ACQUISITION_SUFFIXES]
+    # Only ACQUISITIONS are filed: `.nd2`/`.stk` and TIFF stacks (4 Dec 2026). `kept` also
+    # holds a `.tif` that cannot be read, which stays where it is and fails by name.
+    acquisitions = [p for p in kept if p in found]
     moves = [Move(p, raw_dir / p.name, "acquisition") for p in acquisitions]
     moves += [Move(p, folder / PHASE_SUBFOLDER / p.name, "companion")
               for p in companions]
@@ -328,10 +326,8 @@ def acquisition_folder(folder) -> tuple[Path, str]:
         raise OrganiseError(f"not a folder: {folder}")
 
     def acquisitions_in(where):
-        if not where.is_dir():
-            return []
-        return [p for p in sorted(where.iterdir())
-                if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES]
+        # `.nd2`/`.stk` and TIFF stacks (`rawmovie.acquisition_files`; 4 Dec 2026)
+        return acquisition_files(where) if where.is_dir() else []
 
     here = acquisitions_in(folder)
     if here:
@@ -508,12 +504,11 @@ def inspect_folder(folder) -> FolderState:
     if not folder.is_dir():
         raise OrganiseError(f"not a folder: {folder}")
 
-    loose = [p for p in folder.iterdir()
-             if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES]
+    # `.nd2`/`.stk` and TIFF stacks, a TIFF's header read for its frame count
+    # (`rawmovie.acquisition_files`; 4 Dec 2026)
+    loose = acquisition_files(folder)
     raw_dir = folder / RAW_SUBFOLDER
-    in_raw = ([p for p in raw_dir.iterdir()
-               if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES]
-              if raw_dir.is_dir() else [])
+    in_raw = acquisition_files(raw_dir) if raw_dir.is_dir() else []
 
     tif_dir = folder / "tif"
     prepared, tracked = [], []
@@ -780,8 +775,7 @@ def folder_layout(folder) -> FolderLayout:
     try:
         plan = plan_layout(folder)
         raw_dir, phase_dir = folder / RAW_SUBFOLDER, folder / PHASE_SUBFOLDER
-        raw = sorted(p.stem for p in (raw_dir.iterdir() if raw_dir.is_dir() else ())
-                     if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES)
+        raw = sorted(p.stem for p in (acquisition_files(raw_dir) if raw_dir.is_dir() else ()))
         n_phase = sum(1 for p in (phase_dir.iterdir() if phase_dir.is_dir() else ())
                       if p.is_file() and p.suffix.lower() in _IMAGE_SUFFIXES
                       and not p.name.startswith("._"))

@@ -202,8 +202,8 @@ class MoviesPage(QWidget):
         third.addWidget(label("frames from its own start", ty.ui("sm", "medium"),
                               t.muted_foreground))
         track_n = Button(t, "Track N frames", size="sm")
-        track_n.setToolTip("Every movie keeps its start and ends this many frames later; a "
-                           "movie too short for it ends at its last frame and is listed.")
+        track_n.setToolTip("Every movie keeps its own start and exactly this many frames "
+                           "from it; a movie too short ends at its last frame and is listed.")
         track_n.clicked.connect(lambda: self.common_length.emit(self.length_all.value()))
         third.addWidget(track_n)
         third.addStretch(1)

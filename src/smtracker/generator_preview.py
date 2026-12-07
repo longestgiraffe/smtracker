@@ -20,6 +20,7 @@ lists, dicts and strings (the thin-Qt rule): the window only lays out and paints
   frame_preview(state, i)        one movie frame by the build's own renderer (`generator.render_frames`), 8-bit grey
   expected_precision_nm(state)   the localisation precision the photons, background and PSF allow (Mortensen)
   ceiling_warnings(state)        a D faster than a 5 px link reads at this frame interval (`max_measurable_D`)
+  EXAMPLES_NOTE                  what Start says an example sets and what stays
 
 No Qt.
 """
@@ -37,7 +38,7 @@ from . import generator_view as gv
 __all__ = ["POP_COLOURS", "PAGES", "PAGE_TITLES", "PAGE_NOTES", "CONDITION_PAGES", "RESHAPE_KEYS", "TYPICAL_D",
            "LINK_RADIUS_PX", "EXAMPLES", "example_state", "fields_on", "problem_page", "page_problems", "bubbles",
            "cell_animation", "state_diagram", "kinetic_curve", "field_layout", "frame_preview",
-           "expected_precision_nm", "ceiling_warnings", "ANIMATION_FPS"]
+           "expected_precision_nm", "ceiling_warnings", "ANIMATION_FPS", "EXAMPLES_NOTE"]
 
 #: One colour per population, by its place in the condition: Okabe-Ito, as the SynR figure's bound blue,
 #: scanning green and free orange.
@@ -195,6 +196,15 @@ EXAMPLES = (("free", "A free protein", "One diffusing state, nothing bound: the 
                                                   "movie at its own time."))
 
 
+#: What Start says over the examples. An example sets every field of the form but the ones `ui.generator.window`'s
+#: `use_example` keeps: the choice of tracks or movies and the movie imperfections' values (`generator_view.PRESET_FIELDS`:
+#: camera, photons, background and the rest); the pixel, frame interval, frames and field are the example's.
+#: (4 Dec 2026, the manual's questions, approved 'all recommended'; "your camera settings" would have been wrong for
+#: the pixel size and the frame interval.)
+EXAMPLES_NOTE = ("Each fills in the populations, cells, field, pixel, frame interval and replicates. Your choice of "
+                 "Tracks or Movies, and the movie's camera, photons and imperfection values, stay.")
+
+
 def example_state(key: str) -> dict:
     """The form of one example (`EXAMPLES`), the other settings at the generator's defaults."""
     recipes = _example_recipes()
@@ -219,12 +229,13 @@ def _cond_index(state: dict, condition: int) -> int:
     return condition if 0 <= condition < len(state["conditions"]) else 0
 
 
-def _shares_of(cond: dict) -> list:
-    """The shares a condition holds: typed, or a rate matrix's stationary ones."""
+def _shares_of(cond: dict, matrix: list | None = None) -> list:
+    """The shares a condition holds: typed, or a rate matrix's stationary ones (``matrix``: the rates to read
+    them from, default the condition's own; the kinetics' after-matrix for the shares after the addition)."""
     shares = [float(p["share"]) for p in cond["populations"]]
     if cond["switching"] == "matrix" and len(shares) > 1:
         try:
-            rates = np.array(cond["matrix"], dtype=float)
+            rates = np.array(cond["matrix"] if matrix is None else matrix, dtype=float)
             np.fill_diagonal(rates, 0.0)
             return [float(x) for x in gen._stationary(rates)]
         except (ValueError, TypeError, np.linalg.LinAlgError):
@@ -395,7 +406,10 @@ def kinetic_curve(state: dict, condition: int = 0, *, points: int = 200) -> dict
     h = gen.response(t * 60.0, delay, half) if half > 0 else (t * 60.0 >= delay).astype(float)
     mock = bool(kin.get("mock"))
     after = c["populations"] if mock else kin["after"]
-    shares_after = _shares_of(c) if mock or c["switching"] == "matrix" else [float(a["share"]) for a in after]
+    # a rate matrix's shares come from its rates: after the addition, from the AFTER matrix (4 Dec 2026, the manual's
+    # questions, approved 'all recommended': the bars after took the matrix before the addition)
+    shares_after = (_shares_of(c) if mock else _shares_of(c, kin["after_matrix"]) if c["switching"] == "matrix"
+                    else [float(a["share"]) for a in after])
     step = next(st for st in (1, 2, 5, 10, 15, 20, 30, 60, 120, 240, 600) if (hi - lo) / st <= 8)
     ticks = [float(x) for x in range(int(math.ceil(lo / step)) * step, int(hi) + 1, step)]
     return {**out, "t_min": [round(float(x), 4) for x in t], "h": [round(float(x), 5) for x in h], "x_ticks": ticks,
@@ -409,7 +423,7 @@ def kinetic_curve(state: dict, condition: int = 0, *, points: int = 200) -> dict
 def field_layout(state: dict, *, seed: int = 0) -> dict:
     """``{"width_um", "height_um", "width_px", "height_px", "pixel_um", "cells": [outline [[x, y]] in µm], "error"}``:
     one field as a build places its cells (`synthetic.place_cells`), or why they do not fit."""
-    from .synthetic import SyntheticError, place_cells
+    from .synthetic import SyntheticError
 
     f = state["fields"]
     px = float(f["pixel_size_nm"]) / 1000.0
@@ -417,11 +431,11 @@ def field_layout(state: dict, *, seed: int = 0) -> dict:
     out = {"width_um": w * px, "height_um": h * px, "width_px": w, "height_px": h, "pixel_um": px, "cells": [],
            "error": ""}
     lo, hi = float(f["cell_length_range_low"]), float(f["cell_length_range_high"])
-    rng = np.random.default_rng(seed)
     try:
-        lengths = np.clip(rng.normal(float(f["cell_length_mean_um"]), float(f["cell_length_sd_um"]),
-                                     int(f["cells_per_movie"])), lo, hi)
-        cells = place_cells(rng, lengths, width_um=float(f["cell_width_um"]), field_um=(w * px, h * px))
+        # the placement the pre-build check makes (`generator.preflight`), from the same seed
+        cells = gen.place_example_cells(mean_um=f["cell_length_mean_um"], sd_um=f["cell_length_sd_um"],
+                                        range_um=(lo, hi), count=f["cells_per_movie"], width_um=f["cell_width_um"],
+                                        field_um=(w * px, h * px), seed=seed)
     except SyntheticError:
         out["error"] = (f"{int(f['cells_per_movie'])} cells of up to {hi:g} µm do not fit this field: fewer or "
                         f"shorter cells, or a larger field.")
@@ -516,17 +530,7 @@ def expected_precision_nm(state: dict) -> float | None:
     gain: var = F (s_a^2 / N) (16/9 + 8 pi s_a^2 b / (N a^2)), s_a^2 = s^2 + a^2 / 12. None where the form does not
     read. A moving molecule is blurred over the exposure, so its error is larger."""
     recipe = _recipe(state)
-    if recipe is None:
-        return None
-    s = gen.psf_px_of(recipe) * recipe.pixel_size_nm
-    a = recipe.pixel_size_nm
-    n = recipe.photons_per_spot
-    b = recipe.background_photons_per_px + recipe.haze_photons_per_px + recipe.autofluorescence_photons_per_px
-    if not (n > 0 and a > 0 and s > 0):
-        return None
-    excess = 2.0 if float(gen.camera_calibration(recipe)["em_gain"]) > 1.0 else 1.0
-    sa2 = s * s + a * a / 12.0
-    return float(math.sqrt(excess * sa2 / n * (16.0 / 9.0 + 8.0 * math.pi * sa2 * b / (n * a * a))))
+    return None if recipe is None else gen.expected_precision_nm(recipe)
 
 
 def ceiling_warnings(state: dict) -> list:

@@ -312,7 +312,7 @@ own `_control_head` unchanged (`_show_lock_help`, same seven-option
 popover) -- only its PARENT changed, from `general_lay` to `cond_page_
 lay`, and it is stored as `self._lock_row` (was a bare local) so `set_
 conditions` can measure its height as part of Conditions' own chrome.
-`General` is left with just the settings grid + the stale-settings note,
+`General` is left with just the settings grid (it once also held a stale-settings note, deleted 4 Dec 2026: nothing ever showed it),
 so its own height budget (`_general_h`) is now genuinely SMALLER than it
 used to be -- see below for what that costs.
 
@@ -576,7 +576,6 @@ from qtpy.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QScrollArea,
-    QSizePolicy,
     QStackedWidget,
     QStyle,
     QVBoxLayout,
@@ -658,11 +657,11 @@ COMPUTE_CONTROLS: tuple = (
         ("condition", SHARED_D_PILLS["condition"],
          ("One D per condition, fitted on all of its replicates together; each replicate's fractions "
           "are then fitted with that D held. The default. A population under 5 % is "
-          "not kept (fit one fewer): its D is poorly determined, and an error in it moves every replicate "
-          "together.")),
+          "flagged on Check the fit; fit one population fewer: its D is poorly determined, and an error in "
+          "it moves every replicate together.")),
         ("global", SHARED_D_PILLS["global"],
-         ("One D for the whole data set: every selected condition is fitted together (always "
-          "step-weighted) and each condition's fractions are fitted with that D held. The fractions then "
+         ("One D for the whole data set: every selected condition is fitted together "
+          "and each condition's fractions are fitted with that D held. The fractions then "
           "measure the same thing everywhere, but no condition has this D on its own.")),
         ("replicate", SHARED_D_PILLS["replicate"],
          ("Every replicate is fitted on its own, D included; each bubble is the mean over its replicates. "
@@ -706,8 +705,8 @@ COMPUTE_CONTROLS: tuple = (
          ("Each step's localisation error comes from its two spots' precision, through a calibration "
           "measured on immobile spots (a file in the project folder, else the "
           "tracker's built-in one). Maximum likelihood; D is corrected for localisation error but not "
-          "motion blur, and a bound population's D is not resolved. Unavailable with a D forced across "
-          "conditions or with lags 1-4.")))),
+          "motion blur, and a bound population's D is not resolved. Unavailable with lags 1 to 4; a "
+          "condition without per-spot precision cannot share a D with one that has it.")))),
     ("weighting", "Weighting", (
         ("step", "Step",
          ("Every displacement counts once, so a long track counts more: the "
@@ -732,7 +731,7 @@ COMPUTE_CONTROLS: tuple = (
           "withheld and the caption says why. Slow.")),
         ("chunk", "Chunks",
          ("Each condition's movies are dealt at random into chunks (5 unless you set another number; "
-          "cells where a condition has fewer than two movies per chunk) and fitted as replicates. Each "
+          "cells where a condition has fewer than three movies per chunk) and fitted as replicates. Each "
           "bubble is their mean ± SD. For data without replicates only: a condition with two or more "
           "replicates is drawn as its pooled fit. The chunks show how precisely these cells were "
           "measured and say nothing about another culture.")))),
@@ -786,7 +785,7 @@ DEFAULT_COMPUTE: dict = {"weighting": "step", "shared_d": "condition",
 #: controls). Kept as its own small dict rather than a fourth element on
 #: `COMPUTE_CONTROLS`'s tuples: that tuple is unpacked as `(key, name,
 #: options)` at half a dozen call sites (`_rebuild_grid`, `values()`,
-#: `set_stale()`, `_measure_pill_width`), and widening its shape would
+#: `_measure_pill_width`), and widening its shape would
 #: touch every one of them for a value only the Help popover reads.
 CONTROL_HELP: dict = {
     "shared_d": ("What one diffusion coefficient (D) is forced across. It is fitted on all of that data together, "
@@ -1495,21 +1494,14 @@ class ComputePanel(QWidget):
         chunk_lay.addWidget(label("Chunks per condition", ty.ui("sm", "medium"), t.muted_foreground))
         self.chunks = NumberField(t, *CHUNKS_RANGE, CHUNKS_DEFAULT, width=self._ECDF_FIELD_W)
         self.chunks.setToolTip("How many random chunks each condition's movies are dealt into. More chunks give "
-                               "more points for a test, each from less data. A chunk needs at least two movies "
-                               "(or two cells); Run reports a condition with too few.")
+                               "more points for a test, each from less data. A chunk needs at least three movies "
+                               "(or three cells); Run reports a condition with too few.")
         self.chunks.changed.connect(lambda v: self.changed.emit("chunks", str(v)))
         chunk_lay.addWidget(self.chunks)
         chunk_lay.addStretch(1)
         general_lay.addWidget(self._chunk_row)
         self._chunk_row.setVisible(False)
 
-        # The note. Hidden unless a setting has moved since the last Run --
-        # see `set_stale`.
-        self.note = label("", ty.ui("sm"), t.muted_foreground)
-        self.note.setWordWrap(True)
-        self.note.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        self.note.hide()
-        general_lay.addWidget(self.note)
 
         self._pages = QStackedWidget()
         self._pages.addWidget(self._cond_page)      # index 0
@@ -2448,30 +2440,6 @@ class ComputePanel(QWidget):
         """`{condition: (included, model)}`, read fresh from the rows: the model is the row's first lit (its
         only one unless fits are side by side, when `values()` names them all)."""
         return {key: (row.box.checked, row.models()[0]) for key, row in self.rows.items()}
-
-    def set_stale(self, changed: list) -> None:
-        """Say which settings have moved since the figures were computed."""
-        if not changed:
-            self.note.hide()
-            return
-        names = {k: n for k, n, _o in self._controls_table()}
-        names["ecdf_points"] = "ECDF points"
-        names["chunks"] = "Chunks per condition"
-        names["fit_models"] = "Models"
-        names["shown_fits"] = "Models"
-        names["shared_d_rows"] = f"{SHARED_D_NAME} per condition"
-        names["best_max_pop"] = "Best (BIC)'s range"
-        names["lock_model"] = "Models"
-
-        def in_sentence(name):
-            # the first letter lowered, an acronym ("ECDF") and the D of "Force same D across" kept
-            return name if name[1:2].isupper() else name[:1].lower() + name[1:]
-
-        which = ", ".join(dict.fromkeys(in_sentence(names[k]) for k in changed))
-        self.note.setText(
-            f"{which} changed after this was computed; the figures still "
-            f"show the previous fit. Run again to update them.")
-        self.note.show()
 
 
 class ComputeDialog(OverlayDialog):

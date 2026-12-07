@@ -115,6 +115,7 @@ class _BuildSignals(QObject):
     progress = Signal(int, int)
     done = Signal(object)
     failed = Signal(str)
+    stopped = Signal()
 
 
 class _PreviewSignals(QObject):
@@ -296,7 +297,9 @@ class _ConditionParts(QObject):
         lay.addLayout(head)
         kin = cond.get("kinetics")
         if not kin:
-            lay.addWidget(_words("Off: the condition stays as its populations say for the whole set.", t))
+            lay.addWidget(_words("Off: the condition stays as its populations say for the whole set."
+                                 + (" Its settings are kept for when you turn it on again."
+                                    if cond.get("kinetics_kept") else ""), t))
             return box
         lay.addWidget(_words("Each movie is recorded at its own time after the addition; a negative time is "
                              "before it (the baseline). After the delay, every value moves from before to after, "
@@ -438,12 +441,19 @@ class GeneratorWindow(QMainWindow):
         self.setWindowTitle(f"SMTracker · simulated data  ·  {build_stamp()}")
         self.setStyleSheet(f"QMainWindow {{ background:{t.background}; }}" + scrollbar_css(t))
         self.state = state if state is not None else self._remembered_state()
+        self.state["preset"] = gv.matching_preset(self.state, self.presets_library())
         self.current = 0
         self.page = "start"
         self.return_to_menu = False
         #: ``(stage, folder)`` after "Open in ...": the door (`app.main`) opens that stage on the folder.
         self.next_stage: tuple | None = None
         self.built: Path | None = None
+        #: what the set just built is for, remembered when the build starts: ``{"stage", "conditions"}`` ("Open in
+        #: ..." reads this, never the form as it stands at the click)
+        self._building: dict | None = None
+        self.built_info: dict | None = None
+        #: the form and the condition shown before the last example was used (`undo_example`)
+        self._before_example: tuple | None = None
         self._thread: threading.Thread | None = None
         self._build_started: float | None = None
         self._build_done = (0, 0)
@@ -452,10 +462,12 @@ class GeneratorWindow(QMainWindow):
         self.signals.progress.connect(self._build_progress)
         self.signals.done.connect(self._built)
         self.signals.failed.connect(self._failed)
+        self.signals.stopped.connect(self._stopped)
+        #: set by Stop; the build looks at it where it reports progress (`generator.build`'s ``cancel``)
+        self._cancel = threading.Event()
         self.preview_signals = _PreviewSignals()
         self.preview_signals.ready.connect(self._preview_ready)
         self._previews: dict = {}
-        self._field_error = ""
         for key in SLOW_PICTURES:
             timer = QTimer(self)
             timer.setSingleShot(True)
@@ -492,6 +504,11 @@ class GeneratorWindow(QMainWindow):
         head.addWidget(self.page_title)
         self.activity = activity_label(ty.ui("xs"), t.muted_foreground)
         head.addWidget(self.activity, 1)
+        self.undo_button = Button(t, "Undo", size="sm", variant="ghost")
+        self.undo_button.setToolTip("Put the form back as it was before the example.")
+        self.undo_button.clicked.connect(self.undo_example)
+        head.addWidget(self.undo_button)
+        self.undo_button.setVisible(False)
         load = Button(t, "Load recipe…", size="sm", glyph="folder-open")
         load.setToolTip("Open a recipe saved before (a .json file); the form takes its values.")
         load.clicked.connect(self.load_recipe)
@@ -544,10 +561,12 @@ class GeneratorWindow(QMainWindow):
             "kinetics": "The response every value follows: nothing until the delay, then half of the change one "
                         "half-time later. Grey: the movies, each at its own time. Under it, each population's share "
                         "before and after.",
-            "cells": "One field as a build places its cells, at the pixel's scale (a line per pixel, or every "
-                     "tenth). Cells never overlap.",
+            "cells": "An example field; each movie draws its own cells. Drawn at the pixel's scale (a line per "
+                     "pixel, or every tenth); cells never overlap.",
             "camera": "A corner of one frame, rendered as a build renders it: the molecules blurred over the "
-                      "exposure, the background, the beam, the cells' glow and the camera's noise.",
+                      "exposure, the background, the beam, the cells' glow and the camera's noise. One frame, "
+                      "without blinking, brightness changes, fading or background change; those act over the "
+                      "movie.",
             "build": ""}
         titles = {"start": "The set as it stands", "populations": "The populations", "where": "One cell, live",
                   "switching": "Switching", "kinetics": "After the addition", "cells": "One field",
@@ -724,7 +743,7 @@ class GeneratorWindow(QMainWindow):
     # -- each page's cards ------------------------------------------------------------- #
     def _start_cards(self) -> list:
         t = self.t
-        card, lay = self._card("Start from an example", "Each fills the whole form; change anything after.")
+        card, lay = self._card("Start from an example", gp.EXAMPLES_NOTE)
         for key, title, words in gp.EXAMPLES:
             row = QHBoxLayout()
             row.setSpacing(12)
@@ -886,6 +905,12 @@ class GeneratorWindow(QMainWindow):
         self.build_button = Button(t, "Build", size="sm", variant="default", glyph="play")
         self.build_button.clicked.connect(self.build)
         row.addWidget(self.build_button)
+        self.stop_button = Button(t, "Stop", size="sm", variant="ghost", glyph="x")
+        self.stop_button.setToolTip("Stop the build. It stops at the end of the replicate in hand, and nothing is "
+                                    "kept.")
+        self.stop_button.clicked.connect(self.stop_build)
+        row.addWidget(self.stop_button)
+        self.stop_button.setVisible(False)
         row.addStretch(1)
         self.log_toggle = Button(t, "Show the log", size="sm", variant="ghost", glyph="list")
         self.log_toggle.clicked.connect(lambda: self.show_log(not self.log.isVisibleTo(self)))
@@ -955,17 +980,32 @@ class GeneratorWindow(QMainWindow):
 
     def use_example(self, key: str) -> None:
         """Fill the form from an example (`generator_preview.EXAMPLES`), keeping the choice of tracks or movies and
-        the movie's camera values."""
+        the movie imperfections' values (`generator_view.PRESET_FIELDS`); `generator_preview.EXAMPLES_NOTE` says so."""
         new = gp.example_state(key)
+        previous = (copy.deepcopy(self.state), self.current)
         for k in gv.PRESET_FIELDS + ("output",):
             if k in self.state["fields"]:
                 new["fields"][k] = self.state["fields"][k]
-        new["preset"] = self.state.get("preset", new["preset"])
+        new["preset"] = gv.matching_preset(new, self.presets_library())
         self.state = new
         self.current = 0
         self._suggest_folder()
         self.rebuild()
+        self._before_example = previous
+        self.undo_button.setVisible(True)
         self.activity.setText(f"Started from the example: {dict((k, w) for k, w, _d in gp.EXAMPLES)[key]}")
+
+    def undo_example(self) -> None:
+        """The form exactly as it was before the last example (4 Dec 2026, the manual's questions, approved 'all
+        recommended': Use this replaced the form without asking)."""
+        if self._before_example is None:
+            return
+        self.state, self.current = self._before_example
+        self._before_example = None
+        self.undo_button.setVisible(False)
+        self._suggest_folder()
+        self.rebuild()
+        self.activity.setText("The form is back as it was before the example.")
 
     # -- movie presets: the built-in ones and the user's own --------------------------- #
     @staticmethod
@@ -977,9 +1017,11 @@ class GeneratorWindow(QMainWindow):
         t = self.t
         row = QHBoxLayout()
         row.addWidget(label("Start from", ty.ui("sm"), t.foreground))
-        choices = gv.preset_choices(self.presets_library())
+        library = self.presets_library()
+        # the preset whose values the form holds, else "Custom (edited)": one rule (`generator_view.matching_preset`)
+        current = self.state["preset"] = gv.matching_preset(self.state, library)
+        choices = gv.preset_choices(library, current)
         keys = [k for k, _w in choices]
-        current = self.state.get("preset")
         self.preset_box = _ChoiceBox(t, [w for _k, w in choices], keys.index(current) if current in keys else 0)
         self.preset_box.activated.connect(lambda i, ks=keys: self._preset(ks[i]))
         row.addWidget(self.preset_box)
@@ -1000,6 +1042,8 @@ class GeneratorWindow(QMainWindow):
         return [row, own]
 
     def _preset(self, key: str) -> None:
+        if key == gv.CUSTOM_PRESET:
+            return
         try:
             gv.apply_preset(self.state, key, self.presets_library())
         except gen.GeneratorError as exc:
@@ -1081,11 +1125,9 @@ class GeneratorWindow(QMainWindow):
         self.refresh_picture()
 
     def _show_warnings(self) -> None:
-        """What builds but may not be what was meant: a fast population at foci, a D past the linking limit, and a
-        field too small for its cells as last drawn (the build would stop there)."""
+        """What builds but may not be what was meant: a fast population at foci, a D past the linking limit. (Cells
+        that do not fit the field are a problem since 4 Dec 2026, `generator.preflight`, listed beside the others.)"""
         notes = gv.warnings(self.state) + gp.ceiling_warnings(self.state)
-        if self._field_error:
-            notes.append(f"Cells and field: {self._field_error}")
         self.warnings.setText("\n".join(notes))
         self.warnings.setVisible(bool(notes))
 
@@ -1199,9 +1241,6 @@ class GeneratorWindow(QMainWindow):
                 picture.set_payload(payload)
             if key == "cell":
                 self.pages["where"].caption.setText(payload.get("caption", ""))
-            if key == "field":
-                self._field_error = payload.get("error", "")
-                self._show_warnings()
         if pv["again"] or (pv["want"] != pv["shown"]):
             pv["again"] = False
             if pv["want"] is not None and pv["want"] != pv["shown"]:
@@ -1220,6 +1259,10 @@ class GeneratorWindow(QMainWindow):
             return
         recipe = gv.state_to_recipe(self.state)
         theme.remember(STATE_KEY, self.state)
+        self._building = {"stage": gv.next_stage(self.state), "conditions": len(self.state["conditions"])}
+        self._cancel = cancel = threading.Event()
+        self.stop_button.setEnabled(True)
+        self.stop_button.setVisible(True)
         self.log.clear()
         self.open_button.setVisible(False)
         self.activity.setText("Building…")
@@ -1233,8 +1276,10 @@ class GeneratorWindow(QMainWindow):
         def run():
             try:
                 truth = gen.build(recipe, target, on_line=self.signals.line.emit,
-                                  on_progress=self.signals.progress.emit)
+                                  on_progress=self.signals.progress.emit, cancel=cancel)
                 self.signals.done.emit((str(target), truth))
+            except gen.BuildCancelled:
+                self.signals.stopped.emit()
             except Exception as exc:                      # noqa: BLE001 - said in the window, never swallowed
                 self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -1251,8 +1296,24 @@ class GeneratorWindow(QMainWindow):
         self.run_progress.set_payload(progress_payload(title="Building the set", unit="replicate", done=done,
                                                        total=total, started=self._build_started))
 
+    def stop_build(self) -> None:
+        """Ask the running build to stop: it does at the end of the replicate in hand (or a step inside it), removes
+        what it wrote and says so (4 Dec 2026, the manual's questions, approved 'all recommended')."""
+        if self._thread is None or not self._thread.is_alive():
+            return
+        self._cancel.set()
+        self.stop_button.setEnabled(False)
+        self.activity.setText("Stopping: the build ends its replicate in hand, and nothing is kept.")
+
+    def _stopped(self) -> None:
+        self._end_build()
+        self.activity.setText("Build stopped; nothing was kept.")
+        self._log_line("Build stopped; nothing was kept.")
+        self.refresh()
+
     def _end_build(self) -> None:
         self._thread = None
+        self.stop_button.setVisible(False)
         self._clock.stop()
         self.run_progress.set_payload(None)
 
@@ -1262,10 +1323,12 @@ class GeneratorWindow(QMainWindow):
     def _built(self, payload) -> None:
         folder, _truth = payload
         self.built = Path(folder)
+        self.built_info = dict(self._building or {"stage": gv.next_stage(self.state),
+                                                  "conditions": len(self.state["conditions"])})
         self._end_build()
         self.activity.setText(f"Built: {folder}")
         self._log_line(f"Built: {folder}")
-        stage = gv.next_stage(self.state)
+        stage = self.built_info["stage"]
         self.open_button.set_text("Open in analysis" if stage == "analyse" else "Open in image preparation + tracking")
         self.open_button.setVisible(True)
         self.refresh()
@@ -1278,13 +1341,14 @@ class GeneratorWindow(QMainWindow):
         self.refresh()
 
     def open_next(self) -> None:
-        if self.built is None:
+        if self.built is None or self.built_info is None:
             return
-        stage = gv.next_stage(self.state)
+        # the set just built, not the form as it stands now (it may have been edited since)
+        stage = self.built_info["stage"]
         if stage == "analyse":
             from ...session import remember_project
 
-            remember_project(self.built, conditions=len(self.state["conditions"]))
+            remember_project(self.built, conditions=self.built_info["conditions"])
         self.next_stage = (stage, str(self.built))
         self.close()
 
@@ -1294,11 +1358,13 @@ class GeneratorWindow(QMainWindow):
 
     def closeEvent(self, event):                            # noqa: N802 - Qt's name
         if self._thread is not None and self._thread.is_alive():
-            self.activity.setText("A build is running: wait for it to finish before closing.")
+            self.activity.setText("A build is running: press Stop first, then close the window.")
             self.return_to_menu = False
             self.next_stage = None
             event.ignore()
             return
+        # the form is remembered on every way out (the window's close, Back to menu, Open in ...), not only at Build
+        theme.remember(STATE_KEY, self.state)
         self.pictures["where"].timer.stop()
         super().closeEvent(event)
 
@@ -1314,7 +1380,9 @@ class GeneratorWindow(QMainWindow):
         except (gen.GeneratorError, OSError, ValueError, KeyError, TypeError) as exc:
             self.activity.setText(f"That recipe does not read: {exc}")
             return
-        self.state = gv.recipe_to_state(recipe)
+        self.state = gv.recipe_to_state(recipe, self.presets_library())
+        self._before_example = None
+        self.undo_button.setVisible(False)
         self.current = 0
         self._suggest_folder()
         self.rebuild()

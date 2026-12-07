@@ -577,14 +577,11 @@ class PrepWindow(QMainWindow):
             return
         self.states = dict(states)
         n_movies = sum(len(s.movies) for s in self.states.values())
-        from ...prep_model import loose_acquisitions
+        from ...prep_model import loose_note
 
-        loose = ([] if list(self.states) == [self.folder.name]
-                 else loose_acquisitions(self.folder))
+        loose = loose_note(self.folder, list(self.states))
         if loose:
-            self._notes["loose"] = (
-                f"{len(loose)} acquisition(s) sit loose in {self.folder.name} beside its "
-                f"conditions and were not opened: {', '.join(loose[:4])}")
+            self._notes["loose"] = loose
         # EACH CONDITION'S LAYOUT (`organise.folder_layout`, listed on the opening thread):
         # the word is on its row; a folder not organised is said in full here.
         for name, state in self.states.items():

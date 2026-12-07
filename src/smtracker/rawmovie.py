@@ -86,6 +86,10 @@ __all__ = [
     "SCALING_SETTINGS",
     "stk_settings",
     "ACQUISITION_SUFFIXES",
+    "TIFF_SUFFIXES",
+    "NOT_ACQUISITION_FOLDERS",
+    "tiff_frames",
+    "acquisition_files",
     "discover_raw_movies",
     "condition_folder_of",
     "known_movie_names",
@@ -884,6 +888,52 @@ def require_comparable(a: RawMovieMeta, b: RawMovieMeta) -> None:
 #: which is exactly the ambiguity `discover_raw_movies` exists to resolve.
 ACQUISITION_SUFFIXES = frozenset({".nd2", ".stk"})
 
+#: A TIFF is an acquisition when it is a STACK, at least two frames (`tiff_frames`), and no
+#: `.nd2`/`.stk` of its name sits beside it (4 Dec 2026, the manual's questions, approved
+#: 'all recommended': the 26 Nov release promised "raw movies (.nd2, .stk or TIFF)" and only
+#: `.nd2`/`.stk` were found). A one-page TIFF -- a phase image, a snapshot -- never is.
+TIFF_SUFFIXES = frozenset({".tif", ".tiff"})
+
+#: Folders of a condition that hold images SMTracker or another program wrote, never the
+#: acquisitions: `acquisition_files` finds none in them, so pointing at one (or at the
+#: `backups/` a Replace fills) never turns its stacks into movies.
+NOT_ACQUISITION_FOLDERS = frozenset({"phase", "sum", "tif", "trackmate", "cell_meshes",
+                                     "backups", "bleaching"})
+
+#: ``{(path, modified ns, size): frames}``: a TIFF's header is read once while it is unchanged.
+_FRAMES_CACHE: dict = {}
+
+
+def tiff_frames(path) -> int | None:
+    """How many frames a TIFF holds, read from its HEADER (the image series' shape), never
+    its pixels; None for a file that is not a readable TIFF.
+
+    Time points and slices count, channels do not: a two-channel snapshot is one frame.
+    Counted from the series, never `len(pages)`: tifffile indexes only the first page of a
+    contiguously written stack, so a 3-frame stack reads as one page."""
+    import os
+
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if key in _FRAMES_CACHE:
+        return _FRAMES_CACHE[key]
+    try:
+        import tifffile
+
+        with tifffile.TiffFile(path) as tif:
+            series = tif.series[0]
+            frames = 1
+            for axis, size in zip(series.axes, series.shape):
+                if axis not in "YXSC":
+                    frames *= int(size)
+    except Exception:                                  # noqa: BLE001 - not a readable TIFF
+        frames = None
+    _FRAMES_CACHE[key] = frames
+    return frames
+
 #: The folders whose FILE NAMES are the movies' own names, IN ORDER OF AUTHORITY: the
 #: cell outlines first, because they are what the analysis matches a movie against, then
 #: the phase images they are segmented from, the prepared stacks, and last the sum images,
@@ -1129,9 +1179,8 @@ def movie_named_crops(crops: dict, crops_path) -> dict:
     folder = condition_folder_of(Path(crops_path))
     raw = folder / "raw" if (folder / "raw").is_dir() else folder
     try:
-        stems = [p.stem for p in raw.iterdir()
-                 if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES]
-    except OSError:
+        stems = [p.stem for p in acquisition_files(raw)]
+    except (OSError, RawMovieError):
         return dict(crops)
     names = movie_names(stems, folder)
     out = {key: span for key, span in crops.items() if key not in names
@@ -1172,10 +1221,62 @@ def discover_raw_movies(folder, *, report=None):
     ``series001.nd2.tif`` (an export that kept the acquisition's suffix in its name) is
     that acquisition's companion like ``series001.tif``; and in a folder that HOLDS
     acquisitions, a ONE-PAGE image (``S.tif``, ``series00keineahnung.tif``) is never a
-    movie, since a single frame cannot be tracked. A folder of `.tif` alone is still not
-    opened at all, and a file that cannot be read as a TIFF is kept so its reader fails
-    by name.
+    movie, since a single frame cannot be tracked. A file that cannot be read as a TIFF is
+    kept so its reader fails by name.
+
+    TIFF STACKS ARE ACQUISITIONS (4 Dec 2026, the manual's questions, approved 'all
+    recommended'): a TIFF of at least two frames (`tiff_frames`, the header only) with no
+    `.nd2`/`.stk` of its name beside it is a movie, loose or in ``raw/``, and makes the
+    one-page TIFFs beside it companions as an `.nd2` does. A one-page TIFF is never a movie:
+    in a folder holding no movie it is left out of both lists (neither a movie nor a
+    companion to file) and reported.
     """
+    found = _scan(folder)
+    if report is not None:
+        skipped, single, lone = found["companions"], found["single"], found["lone"]
+        if skipped:
+            report(f"{len(skipped)} companion image(s) beside a raw acquisition of the "
+                   f"same name, not treated as movies: "
+                   + ", ".join(p.name for p in skipped[:6])
+                   + (" ..." if len(skipped) > 6 else ""))
+        if single:
+            report(f"{len(single)} single image(s) beside raw acquisitions, not treated as "
+                   f"movies (one page cannot be tracked): "
+                   + ", ".join(p.name for p in single[:6])
+                   + (" ..." if len(single) > 6 else ""))
+        if lone:
+            report(f"{len(lone)} single image(s) and no movie, not treated as movies (one "
+                   f"page cannot be tracked): "
+                   + ", ".join(p.name for p in lone[:6])
+                   + (" ..." if len(lone) > 6 else ""))
+    return found["movies"], found["companions"] + found["single"]
+
+
+def acquisition_files(folder) -> list:
+    """The ACQUISITIONS directly in ``folder``, sorted: every `.nd2`/`.stk`, and every TIFF
+    stack that is not the companion of one (`discover_raw_movies`' rule). A file that cannot
+    be read as a TIFF is not counted here (`discover_raw_movies` still lists it, to fail by
+    name). Header reads only. A folder SMTracker or another program writes images into
+    (`NOT_ACQUISITION_FOLDERS`, and the outlines folder however spelled) holds none.
+
+    The one predicate discovery uses for "this folder holds acquisitions": the condition
+    folder and its ``raw/`` (`organise.acquisition_folder`, `inspect_folder`,
+    `folder_layout`), loose ones beside conditions (`prep_model.loose_acquisitions`)."""
+    from pathlib import Path
+
+    from .cellmesh import is_mesh_folder_name
+
+    folder = Path(folder)
+    if folder.name.lower() in NOT_ACQUISITION_FOLDERS or is_mesh_folder_name(folder.name):
+        return []
+    return _scan(folder)["acquisitions"]
+
+
+def _scan(folder) -> dict:
+    """`discover_raw_movies`' one pass: ``movies`` (acquisitions, TIFF stacks included, and
+    unreadable TIFFs kept to fail by name), ``acquisitions`` (the movies that are known to
+    be acquisitions), ``companions`` (a TIFF of an acquisition's name), ``single`` (a
+    one-page TIFF beside movies) and ``lone`` (a one-page TIFF with no movie beside it)."""
     from pathlib import Path
 
     folder = Path(folder)
@@ -1184,53 +1285,36 @@ def discover_raw_movies(folder, *, report=None):
 
     readable = [p for p in sorted(folder.iterdir())
                 if p.is_file() and p.suffix.lower() in _READERS]
-    acquisitions = {p.stem for p in readable
-                    if p.suffix.lower() in ACQUISITION_SUFFIXES}
+    named = {p.stem for p in readable if p.suffix.lower() in ACQUISITION_SUFFIXES}
 
-    kept, skipped, single = [], [], []
+    movies, acquisitions, skipped, pages = [], [], [], []
     for path in readable:
-        if path.suffix.lower() not in ACQUISITION_SUFFIXES:
-            inner = Path(path.stem)
-            if path.stem in acquisitions or (inner.suffix.lower() in ACQUISITION_SUFFIXES
-                                             and inner.stem in acquisitions):
-                skipped.append(path)
-                continue
-            if acquisitions and _one_page(path):
-                single.append(path)
-                continue
-        kept.append(path)
-
-    if skipped and report is not None:
-        report(f"{len(skipped)} companion image(s) beside a raw acquisition of the "
-               f"same name, not treated as movies: "
-               + ", ".join(p.name for p in skipped[:6])
-               + (" ..." if len(skipped) > 6 else ""))
-    if single and report is not None:
-        report(f"{len(single)} single image(s) beside raw acquisitions, not treated as "
-               f"movies (one page cannot be tracked): "
-               + ", ".join(p.name for p in single[:6])
-               + (" ..." if len(single) > 6 else ""))
-    return kept, skipped + single
+        if path.suffix.lower() in ACQUISITION_SUFFIXES:
+            movies.append(path)
+            acquisitions.append(path)
+            continue
+        inner = Path(path.stem)
+        if path.stem in named or (inner.suffix.lower() in ACQUISITION_SUFFIXES
+                                  and inner.stem in named):
+            skipped.append(path)
+            continue
+        frames = tiff_frames(path)
+        if frames is None:
+            movies.append(path)                         # read later, and fails by name
+        elif frames >= 2:
+            movies.append(path)
+            acquisitions.append(path)
+        else:
+            pages.append(path)
+    holds = bool(acquisitions)
+    return {"movies": movies, "acquisitions": acquisitions, "companions": skipped,
+            "single": pages if holds else [], "lone": [] if holds else pages}
 
 
 def _one_page(path) -> bool:
-    """True when ``path`` is a TIFF holding ONE image; False for anything else, including
-    a file that is not a readable TIFF (its reader then fails by name).
-
-    Counted from the image SERIES, never `len(pages)`: tifffile indexes only the first
-    page of a contiguously written stack, so a 3-frame stack reads as one page."""
-    try:
-        import tifffile
-
-        with tifffile.TiffFile(path) as tif:
-            series = tif.series[0]
-            frames = 1
-            for axis, size in zip(series.axes, series.shape):
-                if axis not in "YXS":
-                    frames *= int(size)
-            return frames == 1
-    except Exception:                                  # noqa: BLE001 - kept, read later
-        return False
+    """True when ``path`` is a TIFF holding ONE frame (`tiff_frames`); False for anything
+    else, including a file that is not a readable TIFF (its reader then fails by name)."""
+    return tiff_frames(path) == 1
 
 
 #: The date layouts an instrument has been seen to write, tried in order. NIS writes its

@@ -956,14 +956,14 @@ def verdict_line(result: dict) -> str:
 #: What every card used to repeat, said once on the page (the "How to read" hover card).
 READING_NOTES = (
     "Bars: the jumps in each bin, in the condition's colour, in the unit chosen under Y axis. Show turns each fit "
-    "on or off (at least one stays on). One fit is drawn in black; two or more use their own colours and "
+    "on or off (at least one stays on). One fit is drawn in the text colour; two or more use their own colours and "
     "SMTracker 2's line styles (1 population dotted, 2 solid, 3 dashed, 4 dash-dot), and the residuals follow the "
     "same fits. Components draws each fit's populations. Y axis: Probability (the bars sum to 1, as in SMTracker 2 "
     "and Spot-On), Counts (jumps per bin) or Density (per nm, area 1); only the scale changes. Same y scale puts "
     "every chart of one unit on the largest range. The curves are the SQD section's fit (ECDF least squares, "
     "step-weighted).\n\n"
     "Pearson residuals: (observed - expected) / sqrt(expected). Jumps within a track are not independent, so read "
-    "the pattern (a run of one sign marks a misfit), not the size. Bins beyond ±2 are red.\n\n"
+    "the pattern (a run of one sign marks a misfit), not the size. Bins beyond ±2 are orange.\n\n"
     "ECDF residuals: each shown fit's model CDF minus the data's, unbinned.\n\n"
     "ΔBIC: from maximum-likelihood fits, so it can differ slightly from the curves. Lowest is preferred; a "
     "difference under 2 is inconclusive.\n\n"

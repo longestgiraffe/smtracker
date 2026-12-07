@@ -39,6 +39,11 @@ WHAT IS WRITTEN (a new folder; refused if it exists)
 ``bleaching/crops.json`` (pixel size, frame interval, every frame used); ``<root>/truth/truth.json`` (declared and
 counted, per condition and replicate) and ``truth/<condition>_localisations.csv.gz`` (every localisation's observed
 and true position, true population and D).
+
+4 Dec 2026 (the manual's questions, approved 'all recommended'; `docs/generator_plan.md`): `preflight` (cells that
+do not fit, regions that never overlap: the window's problem list, the build's own refusals kept); `build(cancel=)`
+and `BuildCancelled`; `_rate_truth` (the same switching truth for tracks and movies); `expected_precision_nm` (the
+camera page's number, which also sets a movie's outline margin); duplicate population names are refused by `check`.
 """
 from __future__ import annotations
 
@@ -46,18 +51,23 @@ import gzip
 import json
 import math
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 __all__ = [
     "GeneratorError",
+    "BuildCancelled",
     "REGIONS",
     "Population",
     "Kinetics",
     "Condition",
     "Recipe",
     "check",
+    "preflight",
+    "place_example_cells",
+    "expected_precision_nm",
     "rates_matrix",
     "build",
     "load_recipe",
@@ -107,6 +117,10 @@ FOCI_FAST_D = 0.1
 
 class GeneratorError(ValueError):
     """A recipe that cannot be built, named before anything is written."""
+
+
+class BuildCancelled(GeneratorError):
+    """A build stopped on request (`build`'s ``cancel``): the ``.partial`` folder is removed, nothing is kept."""
 
 
 @dataclass(frozen=True)
@@ -163,8 +177,12 @@ class Condition:
     ``rates_per_s``: a k x k matrix, entry [i][j] the rate from population i to population j (per s; the diagonal
     is ignored). Without it each molecule keeps its population and the shares say how many start in each. With it
     the shares are ignored: the rates set the occupancy (`rates_matrix`). ``exchange_per_s``: instead of a matrix,
-    the total rate at which molecules leave their population, from which the rates that hold the declared shares
-    follow (`simulate.rates_for_occupancy`)."""
+    the exchange rate, from which the rates that hold the declared shares follow (`simulate.rates_for_occupancy`):
+    the rate from i to j is ``exchange * share_j``, so population i is left at ``exchange * (1 - share_i)`` per s,
+    a rare population fast and a common one slowly, which is what holds the shares. The exchange rate sets how fast
+    molecules switch, not the shares. (4 Dec 2026, the manual's questions, approved 'all recommended': the
+    docstring said "the total rate at which molecules leave their population", which only a population of share
+    0 would do.)"""
 
     name: str
     populations: tuple
@@ -183,6 +201,9 @@ class Recipe:
     replicates: int = 3
     movies_per_replicate: int = 10
     cells_per_movie: int = 6
+    #: the MEDIAN of the molecules a cell shows: a cell draws ``molecules_per_cell * exp(N(0, molecules_sd_log))``,
+    #: then a Poisson count, so with a spread the mean is higher by e^(SD^2/2) (named "mean" in the form until
+    #: 4 Dec 2026; the draw, and so every recipe's set, is unchanged)
     molecules_per_cell: float = 16.0
     molecules_sd_log: float = 0.0
     # the cells
@@ -362,6 +383,12 @@ def check(recipe: Recipe) -> list:
         if not 1 <= k <= MAX_POPULATIONS:
             problems.append(f"{label}: between 1 and {MAX_POPULATIONS} populations, not {k}.")
             continue
+        # everything downstream counts by index, but the truth table and the log are read by name (4 Dec 2026, the
+        # manual's questions, approved 'all recommended'); a name left empty is read as "population i"
+        pop_names = [p.name.strip() for p in c.populations if p.name.strip()]
+        if len(set(pop_names)) != len(pop_names):
+            problems.append(f"{label}: two populations have the same name; the truth table and the log could not "
+                            f"tell them apart.")
         for i, p in enumerate(c.populations, 1):
             if not (np.isfinite(p.D_um2_s) and p.D_um2_s >= 0):
                 problems.append(f"{label}, population {i}: D must be 0 or more.")
@@ -494,6 +521,85 @@ def check(recipe: Recipe) -> list:
     if 2 * recipe.pole_depth_um >= lo:
         problems.append("The two poles overlap in the shortest cell: make the pole depth smaller.")
     return problems
+
+
+def place_example_cells(*, mean_um, sd_um, range_um, count, width_um, field_um, seed: int = 0,
+                        tries: int | None = None) -> list:
+    """``count`` cells with lengths drawn as a build draws them (a normal clipped to the range), placed in the field
+    by `synthetic.place_cells` from a fixed seed: the example field the Cells and field page draws
+    (`generator_preview.field_layout`) and the pre-build check (`preflight`) both place, so that they agree.
+    Raises `synthetic.SyntheticError` where the cells do not fit."""
+    from .synthetic import place_cells
+
+    rng = np.random.default_rng(seed)
+    lengths = np.clip(rng.normal(float(mean_um), float(sd_um), int(count)), range_um[0], range_um[1])
+    extra = {} if tries is None else {"tries": int(tries)}
+    return place_cells(rng, lengths, width_um=float(width_um), field_um=tuple(field_um), **extra)
+
+
+def _field_refusal(recipe: Recipe, exc) -> str:
+    """The words for cells that do not fit the field, one text for the build's refusal and the pre-build check."""
+    return (f"{recipe.cells_per_movie} cells of up to {recipe.cell_length_range_um[1]:g} um do not fit a field of "
+            f"{recipe.field_px[0]} x {recipe.field_px[1]} pixels: {exc}")
+
+
+def _overlap_refusal(condition: Condition, rates, overlap) -> str | None:
+    """Why a condition cannot switch where its populations live (a rate into a population whose region never
+    overlaps the one it comes from), or None. One text for the build and the pre-build check."""
+    needed = (rates > 0) & (overlap <= 0)
+    if not needed.any():
+        return None
+    i, j = map(int, np.argwhere(needed)[0])
+    return (f"Condition {condition.name!r}: population {i + 1} ({_REGION_WORDS[condition.populations[i].where]}) "
+            f"can never switch to population {j + 1} ({_REGION_WORDS[condition.populations[j].where]}): "
+            f"their regions do not overlap.")
+
+
+#: The pre-build checks' budget: placing attempts per cell, the cells whose regions are sampled (lengths from the
+#: shortest to the longest of the range) and the points per region (a build's own number).
+PREFLIGHT_TRIES = 1000
+PREFLIGHT_CELLS = 5
+PREFLIGHT_POINTS = 4000
+
+
+def preflight(recipe: Recipe) -> list:
+    """Two quick tests the window runs before Build, on a recipe `check` passes (4 Dec 2026, the manual's questions,
+    approved 'all recommended'; well under a second, since the work is a few cells and a few thousand points):
+
+    - the cells fit the field: one example placement (`place_example_cells`, fixed seed);
+    - the regions overlap where a switch needs it: each switching condition's declared rates against
+      `region_overlap` on cells from the shortest to the longest of the range, the same test `build` makes on every
+      replicate's own cells (which stays as the backstop: this one never refuses what a build would make).
+
+    Said in the build's own words, so the window can route them to their pages."""
+    return list(_preflight(recipe))
+
+
+@lru_cache(maxsize=32)
+def _preflight(recipe: Recipe) -> tuple:
+    from .synthetic import CapsuleCell, SyntheticError, nucleoid_lobes
+
+    out = []
+    try:
+        place_example_cells(mean_um=recipe.cell_length_mean_um, sd_um=recipe.cell_length_sd_um,
+                            range_um=recipe.cell_length_range_um, count=recipe.cells_per_movie,
+                            width_um=recipe.cell_width_um, field_um=recipe.field_um, tries=PREFLIGHT_TRIES)
+    except SyntheticError as exc:
+        out.append(_field_refusal(recipe, exc))
+    lo, hi = recipe.cell_length_range_um
+    cells = [CapsuleCell(i + 1, 0.0, 0.0, 0.0, float(length), float(recipe.cell_width_um),
+                         nucleoid_lobes(float(length))) for i, length in enumerate(np.linspace(lo, hi, PREFLIGHT_CELLS))]
+    foci = cell_foci(np.random.default_rng(0), cells, recipe)
+    for condition in recipe.conditions:
+        rates = rates_matrix(condition)
+        if rates is None:
+            continue
+        overlap = region_overlap(np.random.default_rng(0), cells, recipe, condition, n_points=PREFLIGHT_POINTS,
+                                 foci=foci)
+        refusal = _overlap_refusal(condition, rates, overlap)
+        if refusal:
+            out.append(refusal)
+    return tuple(out)
 
 
 def _to_plain(obj):
@@ -953,12 +1059,38 @@ def hold_shares(rng, cells, recipe: Recipe, condition: Condition, rates: np.ndar
 # --------------------------------------------------------------------------- #
 
 
+def expected_precision_nm(recipe: Recipe) -> float | None:
+    """The localisation precision a still molecule's photons, the background and the PSF allow, by Mortensen et
+    al.'s formula (2010), with the EM register's excess noise (a factor 2 in variance) where the camera has an EM
+    gain: var = F (s_a^2 / N) (16/9 + 8 pi s_a^2 b / (N a^2)), s_a^2 = s^2 + a^2 / 12. None where the recipe gives
+    no photons, pixel or PSF. A moving molecule is blurred over the exposure, so its error is larger. The ONE
+    source of this number: the Camera and movie page says it (`generator_preview.expected_precision_nm`) and a
+    movie's outlines are drawn `synthetic.OUTLINE_MARGIN_SIGMA` times it wider (`_design_for_writers`)."""
+    s = psf_px_of(recipe) * recipe.pixel_size_nm
+    a = recipe.pixel_size_nm
+    n = recipe.photons_per_spot
+    b = recipe.background_photons_per_px + recipe.haze_photons_per_px + recipe.autofluorescence_photons_per_px
+    if not (n > 0 and a > 0 and s > 0):
+        return None
+    excess = 2.0 if float(camera_calibration(recipe)["em_gain"]) > 1.0 else 1.0
+    sa2 = s * s + a * a / 12.0
+    return float(math.sqrt(excess * sa2 / n * (16.0 / 9.0 + 8.0 * math.pi * sa2 * b / (n * a * a))))
+
+
 def _design_for_writers(recipe: Recipe):
-    """The paper's writers take a `synthetic.SynRDesign`: the fields they read, from the recipe."""
+    """The paper's writers take a `synthetic.SynRDesign`: the fields they read, from the recipe. Its ``sigma_um`` is
+    what sets the outlines' margin (3 sigma): the localisation error of a TRACK build; for a MOVIE build the
+    expected precision the camera page computes (`expected_precision_nm`), since the localisation error is not a
+    movie's setting (4 Dec 2026, the manual's questions, approved 'all recommended': the hidden field's 25 nm had
+    set a movie's margin, 75 nm). The exact capsules stay in ``truth/outlines/``."""
     from .synthetic import SynRDesign
 
+    sigma_nm = recipe.localisation_error_nm
+    if recipe.output == "movies":
+        expected = expected_precision_nm(recipe)
+        sigma_nm = recipe.localisation_error_nm if expected is None else expected
     return SynRDesign(pixel_size_nm=recipe.pixel_size_nm, frame_interval_s=recipe.tau_s, n_frames=recipe.n_frames,
-                      field_px=tuple(recipe.field_px), sigma_um=recipe.localisation_error_nm / 1000.0)
+                      field_px=tuple(recipe.field_px), sigma_um=sigma_nm / 1000.0)
 
 
 #: The bins of the kinetic truth table (s on the addition's clock).
@@ -1003,10 +1135,28 @@ def _counted(states_per_track, k: int, tau: float) -> dict:
     return out
 
 
-def build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
+def _rate_truth(rates, rates_after, overlap, warmup, pilot) -> dict:
+    """The switching truth one replicate carries, the same for a track build and a movie build (4 Dec 2026, the
+    manual's questions, approved 'all recommended': movie builds had left it out): ``rates_per_s_after`` (a kinetic
+    condition with switching), and, with switching, ``rates_per_s_inside_regions`` (the rates the chain ran with,
+    after the pilot), ``region_overlap``, ``warmup_frames`` and, with shares and an exchange rate where a population
+    lives in a place, ``pilot_occupancy``."""
+    out = {} if rates_after is None else {"rates_per_s_after": rates_after.round(6).tolist()}
+    if rates is not None:
+        out.update({"rates_per_s_inside_regions": rates.round(6).tolist(), "region_overlap": overlap.round(4).tolist(),
+                    "warmup_frames": warmup})
+        if pilot is not None:
+            out["pilot_occupancy"] = np.round(pilot, 4).tolist()
+    return out
+
+
+def build(recipe: Recipe, root, *, on_line=None, on_progress=None, cancel=None) -> dict:
     """Build the set at ``root`` (a new folder) and return its truth, also written to ``truth/truth.json``.
     ``on_line(text)`` hears each replicate's line, ``on_progress(done, total)`` counts the replicates built (every
-    condition's), for a progress bar.
+    condition's), for a progress bar. ``cancel``: an object with ``is_set()`` (a ``threading.Event``), looked at
+    where the build reports progress and at the steps inside a replicate (each movie's cells, the pilot, the
+    simulation): set, the build raises `BuildCancelled` there and the cleanup below removes what was written (4 Dec
+    2026, the manual's questions, approved 'all recommended'; the stop takes effect within the replicate in hand).
 
     WRITTEN WHOLE OR NOT AT ALL: the set is built in ``<root>.partial`` and renamed at the end, so a build that is
     refused half-way (cells that do not fit a field, a region too small) leaves nothing behind."""
@@ -1022,7 +1172,7 @@ def build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
     if work.exists():
         raise GeneratorError(f"{work} is left from a build that stopped: remove it first.")
     try:
-        truth = _build(recipe, work, on_line=on_line, on_progress=on_progress)
+        truth = _build(recipe, work, on_line=on_line, on_progress=on_progress, cancel=cancel)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
@@ -1030,7 +1180,7 @@ def build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
     return truth
 
 
-def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
+def _build(recipe: Recipe, root, *, on_line=None, on_progress=None, cancel=None) -> dict:
     import pandas as pd
 
     from .synthetic import OUTLINE_MARGIN_SIGMA, _write_meshes, place_cells, write_trackmate_xml
@@ -1040,8 +1190,13 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
     total = len(recipe.conditions) * recipe.replicates
     done = 0
 
+    def checkpoint():
+        if cancel is not None and cancel.is_set():
+            raise BuildCancelled("Build stopped; nothing was kept.")
+
     def progress():
         nonlocal done
+        checkpoint()
         done += 1
         if on_progress is not None:
             on_progress(done, total)
@@ -1061,6 +1216,9 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
     tau = recipe.tau_s
     sigma = recipe.localisation_error_nm / 1000.0
     movies_out = recipe.output == "movies"
+    if movies_out:
+        # the margin the written outlines carry (3 x the expected precision), said beside `outline_margin_sigma`
+        truth["outline_margin_nm"] = round(OUTLINE_MARGIN_SIGMA * design.sigma_um * 1000.0, 2)
     for cond_index, condition in enumerate(recipe.conditions):
         k = len(condition.populations)
         base_rates = rates_matrix(condition)
@@ -1074,6 +1232,7 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
                       "replicates": {}}
         all_states = []
         for rep in range(1, recipe.replicates + 1):
+            checkpoint()
             factor = float(math.exp(rng.normal(0.0, condition.replicate_sd))) if condition.replicate_sd else 1.0
             rates = None
             rep_shares = shares
@@ -1085,14 +1244,14 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
             movies = []
             foci_map: dict = {}
             for mi in range(recipe.movies_per_replicate):
+                checkpoint()
                 movie = f"series{(rep - 1) * recipe.movies_per_replicate + mi + 1:03d}"
                 lengths = np.clip(rng.normal(recipe.cell_length_mean_um, recipe.cell_length_sd_um,
                                              recipe.cells_per_movie), lo, hi)
                 try:
                     cells = place_cells(rng, lengths, width_um=recipe.cell_width_um, field_um=recipe.field_um)
                 except Exception as exc:  # the placer's own refusal, said in the recipe's words
-                    raise GeneratorError(f"{recipe.cells_per_movie} cells of up to {hi:g} um do not fit a field of "
-                                         f"{recipe.field_px[0]} x {recipe.field_px[1]} pixels: {exc}") from exc
+                    raise GeneratorError(_field_refusal(recipe, exc)) from exc
                 movies.append((movie, cells))
                 # the foci from their OWN stream: a recipe whose layout draws nothing builds as before, draw for draw
                 foci_map.update(cell_foci(np.random.default_rng([int(recipe.seed), 31, cond_index, rep, mi]), cells,
@@ -1128,14 +1287,11 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
             overlap = None
             if rates is not None:
                 overlap = region_overlap(rng, all_cells, recipe, condition, foci=foci_map)
-                needed = (rates > 0) & (overlap <= 0)
-                if needed.any():
-                    i, j = map(int, np.argwhere(needed)[0])
-                    raise GeneratorError(
-                        f"Condition {condition.name!r}: population {i + 1} ({_REGION_WORDS[condition.populations[i].where]}) "
-                        f"can never switch to population {j + 1} ({_REGION_WORDS[condition.populations[j].where]}): "
-                        f"their regions do not overlap.")
+                refusal = _overlap_refusal(condition, rates, overlap)
+                if refusal:
+                    raise GeneratorError(refusal)
             pilot = None
+            checkpoint()
             if rates is not None and condition.exchange_per_s is not None:
                 # shares asked for: the rates into a region set by a pilot so that the shares are met (`hold_shares`)
                 rates, pilot = hold_shares(rng, all_cells, recipe, condition, rates, _stationary(rates), foci_map)
@@ -1169,15 +1325,19 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
                 clock0 = movie_start + (np.asarray(firsts) - 1) * tau
                 kin_args = {"t0": clock0 - off_rep - off_cell[cell_of], "delay_s": kin.delay_s,
                             "half_time_s": kin.half_time_s, "D_after": D_after, **levels}
+            checkpoint()
             result = _simulate(rng, molecules, g, recipe, condition, rates, rep_shares, warmup=warmup, kin=kin_args,
                                keep_sub=movies_out)
+            checkpoint()
             obs, true_pos, true_state = result[:3]
             if movies_out:
                 _render_replicate(recipe, condition, rep, movies, all_cells, cell_of, movie_index, firsts, lens,
                                   true_pos, true_state, result[3], kin, kin_args, clock0, cond_dir, root, rng,
                                   rows, crops, day_map, additions, design)
                 counted = _counted([list(true_state[i, :lens[i]]) for i in range(len(lens))], k, tau)
-                cond_truth["replicates"][str(rep)] = {"factor": factor, "molecules": len(lens), **counted}
+                cond_truth["replicates"][str(rep)] = {
+                    "factor": factor, "molecules": len(lens),
+                    **_rate_truth(rates, rates_after, overlap, warmup, pilot), **counted}
                 all_states += [list(true_state[i, :lens[i]]) for i in range(len(lens))]
                 for mv, (movie, cells) in enumerate(movies):
                     for c in cells:
@@ -1247,13 +1407,7 @@ def _build(recipe: Recipe, root, *, on_line=None, on_progress=None) -> dict:
             counted = _counted(rep_states, k, tau)
             cond_truth["replicates"][str(rep)] = {
                 "factor": factor, "tracks": len(rep_states),
-                **({} if rates_after is None else {"rates_per_s_after": rates_after.round(6).tolist()}),
-                **({} if rates is None else {"rates_per_s_inside_regions": rates.round(6).tolist(),
-                                              "region_overlap": overlap.round(4).tolist(),
-                                              "warmup_frames": warmup,
-                                              **({} if pilot is None else
-                                                 {"pilot_occupancy": np.round(pilot, 4).tolist()})}),
-                **counted}
+                **_rate_truth(rates, rates_after, overlap, warmup, pilot), **counted}
             all_states += rep_states
             say(f"{condition.name}, replicate {rep}: {len(rep_states):,} tracks, "
                 + ", ".join(f"{p.name or i + 1} {100 * s:.1f} %" for i, (p, s) in

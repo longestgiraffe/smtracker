@@ -39,6 +39,10 @@ from pathlib import Path
 __all__ = [
     "TrainingError",
     "score_against_base",
+    "score_trained_model",
+    "score_words",
+    "clear_training_set",
+    "corrected_only",
     "train_bundle",
     "training_runtime_available",
     "TrainingField",
@@ -158,6 +162,16 @@ class TrainingField:
     kind: str
 
     @property
+    def corrected(self) -> bool:
+        """Whether the editor saved these outlines by hand: the mesh file's `.curated.json` marker
+        (`editor_project.CURATED_SUFFIX`). A label image has no marker and reads False."""
+        if self.kind != "mesh":
+            return False
+        from .editor_project import CURATED_SUFFIX
+
+        return self.labels.with_name(self.labels.name + CURATED_SUFFIX).exists()
+
+    @property
     def stem(self) -> str:
         """Unique across conditions, because two conditions both have `series001`."""
         return f"{self.condition}__{self.field}"
@@ -252,8 +266,15 @@ def labels_for_field(field_path, *, shape=None):
     return labels.astype("int32")
 
 
+def corrected_only(fields) -> list:
+    """The fields whose outlines were corrected in the editor (`TrainingField.corrected`). A field of label images
+    has no marker and is left out: this is for outlines (4 Dec 2026, the manual's questions, approved "all
+    recommended")."""
+    return [f for f in fields if f.corrected]
+
+
 def discover_training_fields(condition_root, *, condition=None, image_folder="phase",
-                             mesh_folder="cell_meshes", mask_folder=None):
+                             mesh_folder="cell_meshes", mask_folder=None, only_corrected=False):
     """Fields under one condition that have BOTH an image and corrected labels.
 
     A field with an image and no labels is not training data, and one with labels and no
@@ -310,7 +331,9 @@ def discover_training_fields(condition_root, *, condition=None, image_folder="ph
             continue
         found.append(TrainingField(condition=name, field=field, image=image,
                                    labels=path, kind=kind))
-    return found, skipped
+    # EVERY OUTLINE FILE WITH AN IMAGE IS KEPT unless ``only_corrected`` (asked for, off by default): an automatic
+    # outline is a usable label, but only the editor's marker says a person looked at it
+    return (corrected_only(found) if only_corrected else found), skipped
 
 
 def split_fields(fields, *, holdout=0.2, seed=0):
@@ -626,8 +649,10 @@ Cellpose-SAM needs about 6 GB of GPU memory to train at a batch of 1. A 4 GB car
 
 Training always produces a model. Whether it is BETTER is a separate question, and
 `holdout/` exists to answer it: those fields were never trained on. Score the new model
-and the base model on them and compare. SMTracker records the comparison beside the model
-when you save it.
+and the base model on them and compare. SMTracker's trainer window does this itself when it
+trains here: it scores the new model and the base model on `holdout/` and stores both scores
+with the model when you save it. A bundle trained on another machine is not scored by
+SMTracker; score it there (the notebook of an Omnipose bundle has the cell).
 """
 
 #: Written beside the script. A bundle that arrives on a cluster or in a browser has no
@@ -658,12 +683,50 @@ T4), upload this whole folder, and run the cells.
 
 Training always produces a model. Whether it is BETTER is a separate question, and
 `holdout/` exists to answer it: those fields were never trained on. Score the new model
-and the base model on them and compare. A model without that comparison cannot be judged,
-and SMTracker records the comparison beside the model when you save it.
+and the base model on them and compare. A model without that comparison cannot be judged.
+SMTracker's trainer window does this itself when it trains here: it scores the new model and
+the base model on `holdout/` and stores both scores with the model when you save it. A bundle
+trained on another machine is not scored by SMTracker; score it there (the notebook has the
+cell). A model trained from scratch is compared with the model named as `compare_with` in
+`provenance.json`.
 """
 
 
-_COLAB_NOTEBOOK = '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Fine-tune a cell-segmentation model\\\\n",\n    "\\\\n",\n    "Built by SMTracker from outlines a human corrected. Set the runtime to a GPU ",\n    "first: **Runtime -> Change runtime type -> T4 GPU**.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 1. The runtime. Training on CPU here is impractical rather than slow.\\\\n",\n    "import torch\\\\n",\n    "print(\'GPU:\', torch.cuda.is_available())\\\\n",\n    "assert torch.cuda.is_available(), \'set Runtime -> Change runtime type -> T4 GPU\'\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "!pip -q install omnipose==1.1.4 ncolor==1.5.3\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "## 2. Upload the bundle\\\\n",\n    "\\\\n",\n    "Zip this whole folder on your machine and upload it, or mount Drive and point ",\n    "`BUNDLE` at it.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "import pathlib, zipfile\\\\n",\n    "from google.colab import files\\\\n",\n    "up = files.upload()                      # choose your zipped bundle\\\\n",\n    "name = next(iter(up))\\\\n",\n    "with zipfile.ZipFile(name) as z:\\\\n",\n    "    z.extractall(\'bundle\')\\\\n",\n    "BUNDLE = next(p.parent for p in pathlib.Path(\'bundle\').rglob(\'provenance.json\'))\\\\n",\n    "print(\'bundle at\', BUNDLE)\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 3. Train. This is the SAME train.py that runs on a cluster.\\\\n",\n    "%cd {BUNDLE}\\\\n",\n    "!python train.py\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "## 4. Judge it before you use it\\\\n",\n    "\\\\n",\n    "`holdout/` holds fields the training never saw. Score the NEW model and the ",\n    "BASE model on them: training always produces a model, and whether it helped is ",\n    "a different question.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "import json, sys, numpy as np, tifffile, pathlib\\\\n",\n    "from cellpose_omni import models\\\\n",\n    "info = json.loads((BUNDLE / \'provenance.json\').read_text())\\\\n",\n    "new = sorted((BUNDLE / \'models\').rglob(\'*\'))[-1]\\\\n",\n    "\\\\n",\n    "def iou(truth, pred):\\\\n",\n    "    best = []\\\\n",\n    "    for t in [i for i in np.unique(truth) if i]:\\\\n",\n    "        tm = truth == t\\\\n",\n    "        scores = [ (tm & (pred == p)).sum() / ((tm | (pred == p)).sum() or 1)\\\\n",\n    "                   for p in np.unique(pred[tm]) if p ]\\\\n",\n    "        best.append(max(scores) if scores else 0.0)\\\\n",\n    "    return float(np.mean(best)) if best else 0.0\\\\n",\n    "\\\\n",\n    "for label, which in ((\'new\', str(new)), (\'base\', info[\'base_model\'])):\\\\n",\n    "    sys.path.insert(0, str(BUNDLE)); import train; m = train.load_model(which)\\\\n",\n    "    got = []\\\\n",\n    "    for img_path in sorted((BUNDLE / \'holdout\' / \'images\').glob(\'*.tif\')):\\\\n",\n    "        truth = tifffile.imread(BUNDLE / \'holdout\' / \'labels\' / img_path.name)\\\\n",\n    "        masks, _, _ = m.eval(tifffile.imread(img_path), channels=[0, 0])\\\\n",\n    "        got.append(iou(np.asarray(truth), np.asarray(masks)))\\\\n",\n    "    print(label, \'mean IoU\', round(float(np.mean(got)), 3), \'over\', len(got), \'field(s)\')\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 5. Download the model, then Load model... in SMTracker\'s segmentation window.\\\\n",\n    "from google.colab import files\\\\n",\n    "files.download(str(new))\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  }\n ],\n "metadata": {\n  "accelerator": "GPU",\n  "colab": {\n   "provenance": []\n  },\n  "kernelspec": {\n   "display_name": "Python 3",\n   "name": "python3"\n  },\n  "language_info": {\n   "name": "python"\n  }\n },\n "nbformat": 4,\n "nbformat_minor": 0\n}'
+_COLAB_NOTEBOOK = '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Fine-tune a cell-segmentation model\\\\n",\n    "\\\\n",\n    "Built by SMTracker from outlines a human corrected. Set the runtime to a GPU ",\n    "first: **Runtime -> Change runtime type -> T4 GPU**.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 1. The runtime. Training on CPU here is impractical rather than slow.\\\\n",\n    "import torch\\\\n",\n    "print(\'GPU:\', torch.cuda.is_available())\\\\n",\n    "assert torch.cuda.is_available(), \'set Runtime -> Change runtime type -> T4 GPU\'\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "!pip -q install omnipose==1.1.4 ncolor==1.5.3\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "## 2. Upload the bundle\\\\n",\n    "\\\\n",\n    "Zip this whole folder on your machine and upload it, or mount Drive and point ",\n    "`BUNDLE` at it.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "import pathlib, zipfile\\\\n",\n    "from google.colab import files\\\\n",\n    "up = files.upload()                      # choose your zipped bundle\\\\n",\n    "name = next(iter(up))\\\\n",\n    "with zipfile.ZipFile(name) as z:\\\\n",\n    "    z.extractall(\'bundle\')\\\\n",\n    "BUNDLE = next(p.parent for p in pathlib.Path(\'bundle\').rglob(\'provenance.json\'))\\\\n",\n    "print(\'bundle at\', BUNDLE)\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 3. Train. This is the SAME train.py that runs on a cluster.\\\\n",\n    "%cd {BUNDLE}\\\\n",\n    "!python train.py\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "## 4. Judge it before you use it\\\\n",\n    "\\\\n",\n    "`holdout/` holds fields the training never saw. Score the NEW model and the ",\n    "BASE model on them: training always produces a model, and whether it helped is ",\n    "a different question.\\\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "import json, sys, numpy as np, tifffile, pathlib\\\\n",\n    "from cellpose_omni import models\\\\n",\n    "info = json.loads((BUNDLE / \'provenance.json\').read_text())\\\\n",\n    "new = sorted((BUNDLE / \'models\').rglob(\'*\'))[-1]\\\\n",\n    "\\\\n",\n    "def iou(truth, pred):\\\\n",\n    "    best = []\\\\n",\n    "    for t in [i for i in np.unique(truth) if i]:\\\\n",\n    "        tm = truth == t\\\\n",\n    "        scores = [ (tm & (pred == p)).sum() / ((tm | (pred == p)).sum() or 1)\\\\n",\n    "                   for p in np.unique(pred[tm]) if p ]\\\\n",\n    "        best.append(max(scores) if scores else 0.0)\\\\n",\n    "    return float(np.mean(best)) if best else 0.0\\\\n",\n    "\\\\n",\n    "for label, which in ((\'new\', str(new)), (\'base\', info[\'base_model\'] or info[\'compare_with\'])):\\\\n",\n    "    sys.path.insert(0, str(BUNDLE)); import train; m = train.load_model(which)\\\\n",\n    "    got = []\\\\n",\n    "    for img_path in sorted((BUNDLE / \'holdout\' / \'images\').glob(\'*.tif\')):\\\\n",\n    "        truth = tifffile.imread(BUNDLE / \'holdout\' / \'labels\' / img_path.name)\\\\n",\n    "        masks, _, _ = m.eval(tifffile.imread(img_path), channels=[0, 0])\\\\n",\n    "        got.append(iou(np.asarray(truth), np.asarray(masks)))\\\\n",\n    "    print(label, \'mean IoU\', round(float(np.mean(got)), 3), \'over\', len(got), \'field(s)\')\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  },\n  {\n   "cell_type": "code",\n   "metadata": {},\n   "source": [\n    "# 5. Download the model, then Load model... in SMTracker\'s segmentation window.\\\\n",\n    "from google.colab import files\\\\n",\n    "files.download(str(new))\\\\n"\n   ],\n   "execution_count": null,\n   "outputs": []\n  }\n ],\n "metadata": {\n  "accelerator": "GPU",\n  "colab": {\n   "provenance": []\n  },\n  "kernelspec": {\n   "display_name": "Python 3",\n   "name": "python3"\n  },\n  "language_info": {\n   "name": "python"\n  }\n },\n "nbformat": 4,\n "nbformat_minor": 0\n}'
+
+
+#: What a build writes into its folder and a rebuild must not find again: the image and label pairs, the script, the
+#: texts and the copied base. The folder's `models/` (a model trained there) is not among them.
+_BUILD_PARTS = (IMAGE_DIR, LABEL_DIR, HOLDOUT_IMAGE_DIR, HOLDOUT_LABEL_DIR, PROVENANCE_FILE, "train.py",
+                "README.md", "train_colab.ipynb", "base_model.pt")
+
+
+def clear_training_set(out_dir) -> Path | None:
+    """Empty an earlier build's folder before a rebuild (4 Dec 2026, the manual's questions, approved "all
+    recommended"): a rebuild wrote its new pairs beside the old ones, and training read every pair in `images/`, so
+    stale fields were trained on and, when held out before, trained and scored on at once.
+
+    Removes the build's own parts (`_BUILD_PARTS`: regenerable from the outlines). A model trained there
+    (`models/`) is not regenerable: it is MOVED to ``trained_models_earlier/<stamp>/`` beside the folder, and that
+    place is returned (None when there was none). Nothing outside the folder is touched."""
+    import time
+
+    out_dir = Path(out_dir)
+    if not out_dir.is_dir():
+        return None
+    moved = None
+    models = out_dir / "models"
+    if models.is_dir() and any(models.iterdir()):
+        moved = out_dir.parent / "trained_models_earlier" / time.strftime("%Y%m%d-%H%M%S")
+        moved.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(models), str(moved))
+    for name in _BUILD_PARTS:
+        part = out_dir / name
+        if part.is_dir():
+            shutil.rmtree(part)
+        elif part.exists():
+            part.unlink()
+    return moved
 
 
 def build_training_set(fields, out_dir, *, base_model, model_name: str,
@@ -1111,7 +1174,7 @@ def score_against_base(bundle_dir, model_path, *, base_model=None, use_gpu=True,
     import numpy as np
     import tifffile
 
-    from .segment import SegmentConfig, segment_image
+    from .segment import config_for, segment_image
 
     bundle_dir = Path(bundle_dir)
     info = json.loads((bundle_dir / PROVENANCE_FILE).read_text(encoding="utf-8"))
@@ -1135,7 +1198,7 @@ def score_against_base(bundle_dir, model_path, *, base_model=None, use_gpu=True,
         image = np.asarray(tifffile.imread(image_path))
         truth = np.asarray(tifffile.imread(label_path))
         for which, name in (("model", str(model_path)), ("base", str(base_model))):
-            cfg = SegmentConfig(model=name, channels=("primary",), use_gpu=use_gpu)
+            cfg = config_for(name, ("primary",), use_gpu=use_gpu)
             totals[which].append(score_labels(truth, segment_image(image, cfg)))
     if not totals["model"]:
         raise TrainingError("No held-out field could be scored.")
@@ -1145,6 +1208,7 @@ def score_against_base(bundle_dir, model_path, *, base_model=None, use_gpu=True,
 
     result = {
         "n_fields": len(totals["model"]),
+        "compared_with": str(base_model),
         "model": {"mean_iou": mean(totals["model"], "mean_iou"),
                   "count_error": mean(totals["model"], "count_error")},
         "base": {"mean_iou": mean(totals["base"], "mean_iou"),
@@ -1154,3 +1218,31 @@ def score_against_base(bundle_dir, model_path, *, base_model=None, use_gpu=True,
         f"{result['model']['mean_iou']:.3f} against base "
         f"{result['base']['mean_iou']:.3f}")
     return result
+
+
+def score_trained_model(bundle_dir, model_path, *, use_gpu=True, on_line=None) -> dict:
+    """What the trainer window does after Train (4 Dec 2026, the manual's questions, approved "all recommended"): score
+    the new model and its yardstick on the bundle's held-out fields (`score_against_base`: the base model of a
+    fine-tune, `compare_with` for one trained from scratch).
+
+    ``{"scored": True, "n_fields", "compared_with", "model": {...}, "base": {...}}`` or ``{"scored": False,
+    "reason": text}``: a failure is a result the window SAYS, never an exception that loses the trained model and
+    never a score made up. Nothing is stored here; `models.save_model(score=, base_score=)` stores it."""
+    try:
+        got = score_against_base(bundle_dir, model_path, use_gpu=use_gpu, on_line=on_line)
+    except Exception as exc:                              # noqa: BLE001 - reported to the user, not swallowed
+        return {"scored": False, "reason": f"{type(exc).__name__}: {exc}"}
+    return {"scored": True, **got}
+
+
+def score_words(result: dict) -> str:
+    """The finish message's sentence about a `score_trained_model` result."""
+    if not result.get("scored"):
+        return (f"The model was not scored: {result.get('reason', 'no reason given')}. Saving it stores no score. "
+                f"Compare it with its base model on holdout/ yourself.")
+    new, base = result["model"], result["base"]
+    word = "better than" if new["mean_iou"] > base["mean_iou"] else "not better than"
+    return (f"On the {result['n_fields']} held-out field(s) the new model has IoU {new['mean_iou']:.3f} and "
+            f"{result['compared_with']} has {base['mean_iou']:.3f}: the new model is {word} its base on mean IoU "
+            f"(cell count error {new['count_error']:.2f} against {base['count_error']:.2f}). Saving the model stores "
+            f"both scores.")

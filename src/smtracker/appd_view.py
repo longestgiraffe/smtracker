@@ -82,6 +82,7 @@ SECTION_COUNTS = (1, 2, 3)
 from .appd_fits import DEFAULTS as SECTION_DEFAULTS  # noqa: E402
 from .appd_fits import HELP as SECTION_HELP  # noqa: E402
 from .appd_fits import SECTION_MIN_STEPS, SECTION_UNCERTAINTY, SECTION_UNCERTAINTY_LABELS  # noqa: E402,F401
+from .workspace_view import SHARED_D_PILLS  # noqa: E402
 
 #: The cell bootstrap: resamples, and the interval it reports.
 CELL_BOOT = 200
@@ -781,7 +782,8 @@ def length_payload(result: dict) -> dict:
 #   without it and scored by the exact log-likelihood of its tracks (`fit_quality`). A population that only fits noise
 #   buys nothing on tracks it never saw.
 # * THE CURVES ARE THE POOLED FIT of every track (`pooled_note`): under Uncertainty Replicates the Populations bubbles
-#   show the D shared across the condition's replicates, a slightly different fit, and the card says so.
+#   show the D shared across the condition's replicates, a slightly different fit, and the card says so; since 4 Dec
+#   2026 the sentence follows Force same D across (each replicate's own D averaged, one D for a group or the set).
 # * ALL CONDITIONS: every condition's histogram as its card draws it, on one page and in one figure
 #   (`figure_export`'s "appd_overview").
 
@@ -881,17 +883,32 @@ def distribution_payload(result: dict, show=None, *, components: bool = True) ->
 
 
 def pooled_note(result: dict) -> str:
-    """Which fit the Distributions page draws: the POOLED fit of every track. Under Uncertainty Replicates the
-    Populations bubbles show the D shared across the condition's replicates (fractions per replicate), a slightly
-    different number, which is said with both."""
+    """Which fit the Distributions page draws: the POOLED fit of every track, and how the Populations bubbles differ
+    from it, by the run's Force same D across (4 Dec 2026, the manual's questions, approved "all recommended"; it said
+    "shared across this condition's replicates" whatever the setting): Replicates -- D shared across the condition's
+    replicates; Don't force anywhere -- the mean of each replicate's own D; Conditions / Whole data set -- one D for
+    the conditions of the group / of the set (the bubbles' own numbers are the joint fit's, not in this result, so
+    the sentence gives only this condition's pooled D)."""
     text = "Curves: the pooled fit of every track."
     days = result.get("days") or {}
     pooled = (result.get("pooled") or {}).get("D")
-    if days.get("D") and pooled:
+    scope = str((result.get("settings") or {}).get("scope") or "condition")
+    unit = "chunks" if result.get("pseudo") else "replicates"
+    own = " / ".join(f"{d:.3g}" for d in pooled) if pooled else ""
+    if scope in ("global", "group"):
+        what = "every condition" if scope == "global" else "the conditions of this condition's group"
+        name = SHARED_D_PILLS["global"] if scope == "global" else "Conditions"
+        if own:
+            text += (f" The Populations bubbles use one D shared by {what} ({name}), so they differ a little from "
+                     f"this condition's own pooled fit, {own} µm²/s.")
+    elif days.get("D") and pooled:
         shared = " / ".join(f"{d:.3g}" for d in days["D"])
-        own = " / ".join(f"{d:.3g}" for d in pooled)
-        text += (f" The Populations bubbles show D shared across this condition's replicates, {shared} µm²/s; the "
-                 f"pooled fit gives {own} µm²/s.")
+        if scope == "replicate":
+            text += (f" The Populations bubbles show the mean of each {unit[:-1]}'s own D, {shared} µm²/s; the "
+                     f"pooled fit gives {own} µm²/s.")
+        else:
+            text += (f" The Populations bubbles show D shared across this condition's {unit}, {shared} µm²/s; the "
+                     f"pooled fit gives {own} µm²/s.")
     return text
 
 

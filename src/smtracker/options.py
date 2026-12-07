@@ -99,8 +99,9 @@ def _prep_options() -> tuple:
         _NOTIFY,
         _UPDATES,
         Option("crop_start_rule", "Start rule", "Crop proposals", "choice", "strictest",
-               "Which floor a proposed crop starts at. Strictest takes the latest of the "
-               "four. You can still change it on the Movies page.",
+               "Which floor a proposed crop starts at. Strictest starts at the longest flat "
+               "stretch of the frame mean, or at the latest of the density, amplitude and "
+               "field-mean floors if none is flat. You can still change it on the Movies page.",
                read_by="ui.prep.window: the Movies page's Start rule",
                choices=tuple(START_RULES)),
         Option("crop_flat_tolerance_pct", "Flat within", "Crop proposals", "number",
@@ -206,7 +207,7 @@ def _analysis_options() -> tuple:
         Option("sqd_chunks", "Chunks per condition", "SQD fit (the Compute dialog)", "number",
                float(_chunks_default()),
                "Under Uncertainty Chunks, how many random chunks each condition's movies are dealt into (its "
-               "cells when it has fewer than two movies per chunk). More chunks give more points for a test, "
+               "cells when it has fewer than three movies per chunk). More chunks give more points for a test, "
                "each from less data.",
                read_by="ui.workspace.window: the Compute dialog's Chunks per condition",
                low=float(_chunks_range()[0]), high=float(_chunks_range()[1]), decimals=0),

@@ -167,6 +167,15 @@ class SegmentConfig:
     classical: object = None
 
 
+def classical_config(params, *, model: str = "classical_sum", channels=None) -> "SegmentConfig":
+    """The run's settings for the classical segmenter with ``params``. THE CAPSULE FIT USES THE SETTINGS' CELL WIDTH
+    (4 Dec 2026, the manual's questions, approved "all recommended"): the run used `MaskConfig`'s 10.5 px while the
+    preview, and the label image, used the slider's (default 9 px), so a run drew slightly different outlines from the
+    ones the page showed. The preview takes its config from here too (`classical_view.preview`)."""
+    return SegmentConfig(model=model, channels=tuple(channels or (params.channel,)), use_gpu=False,
+                         classical=params, mask_config=MaskConfig(cell_width_px=float(params.cell_width_px)))
+
+
 def config_for(model: str, channels=None, *, use_gpu: bool = False,
                classical: dict | None = None) -> "SegmentConfig":
     """The run's settings for ``model``: a model's own, or a recipe's (its model, its
@@ -176,8 +185,7 @@ def config_for(model: str, channels=None, *, use_gpu: bool = False,
         from .classical_view import params_from
 
         roles = tuple(channels or CLASSICAL[model][0])
-        return SegmentConfig(model=model, channels=roles, use_gpu=False,
-                             classical=params_from(classical, channel=roles[0]))
+        return classical_config(params_from(classical, channel=roles[0]), model=model, channels=roles)
     if model in CELLPOSE:
         return SegmentConfig(model=model, channels=tuple(channels or CELLPOSE[model][0]),
                              omni=False, use_gpu=bool(use_gpu), niter=None)
@@ -228,6 +236,8 @@ class FieldResult:
     alignment_shift_px: float = 0.0
     seconds: float = 0.0
     error: str = ""
+    #: Where the field's earlier outline went when this run found no cells (`_store_outlines`); "" otherwise.
+    backup: str = ""
 
     @property
     def ok(self) -> bool:
@@ -274,6 +284,10 @@ class RunReport:
                 f"DNA-bound label looks like, and segmenting it gives outlines about "
                 f"half the true cell area. If this protein is not cytosolic, segment "
                 f"the phase channel instead.")
+        moved = [r.field for r in self.results if r.backup]
+        if moved:
+            lines.append(f"  no cells found in {len(moved)} field(s); the earlier outline was moved to "
+                         f"backups/: {', '.join(moved)}")
         for r in self.failed:
             lines.append(f"  failed {r.field}: {r.error}")
         return "\n".join(lines)
@@ -668,23 +682,32 @@ def segment_image(image, cfg: SegmentConfig):
     return np.asarray(masks, dtype=np.int32)
 
 
-def _usable_labels(masks, cfg: SegmentConfig):
-    """Labels big enough to be a cell, with border-touching ones handled explicitly."""
+def _label_verdicts(masks, cfg: SegmentConfig):
+    """``[(region, why_dropped)]`` for every label: "" for one big enough to be a cell, else the size or border
+    filter that drops it. THE ONE PLACE the run's size and border filters live; the run (`_usable_labels`) and the
+    classical page's preview (`classical_view.preview`) both read it."""
     from skimage.measure import regionprops
 
     height, width = masks.shape
-    keep = []
+    out = []
     for region in regionprops(masks):
+        why = ""
         if region.area < cfg.min_mask_area_px:
-            continue
-        min_r, min_c, max_r, max_c = region.bbox
-        at_border = (min_r < cfg.border_margin_px or min_c < cfg.border_margin_px
-                     or max_r > height - cfg.border_margin_px
-                     or max_c > width - cfg.border_margin_px)
-        if at_border and region.area < cfg.border_keep_area_px:
-            continue
-        keep.append(region.label)
-    return keep
+            why = f"smaller than {cfg.min_mask_area_px} px"
+        else:
+            min_r, min_c, max_r, max_c = region.bbox
+            at_border = (min_r < cfg.border_margin_px or min_c < cfg.border_margin_px
+                         or max_r > height - cfg.border_margin_px
+                         or max_c > width - cfg.border_margin_px)
+            if at_border and region.area < cfg.border_keep_area_px:
+                why = f"cut off by the image edge and smaller than {cfg.border_keep_area_px} px"
+        out.append((region, why))
+    return out
+
+
+def _usable_labels(masks, cfg: SegmentConfig):
+    """Labels big enough to be a cell, with border-touching ones handled explicitly."""
+    return [region.label for region, why in _label_verdicts(masks, cfg) if not why]
 
 
 def segment_field(images: dict, name: str, out_path=None, cfg: SegmentConfig | None = None,
@@ -697,7 +720,7 @@ def segment_field(images: dict, name: str, out_path=None, cfg: SegmentConfig | N
     """
     import time
 
-    from ..cellmesh import CellMesh, write_cell_meshes
+    from ..cellmesh import CellMesh
 
     cfg = cfg or SegmentConfig()
     started = time.perf_counter()
@@ -741,12 +764,43 @@ def segment_field(images: dict, name: str, out_path=None, cfg: SegmentConfig | N
     result.cells = len(meshes)
     if fills:
         result.fill = max(set(fills), key=fills.count)
-    if out_path is not None and meshes:
+    if out_path is not None:
         shape = image_shape or np.asarray(images[primary]).shape[-2:]
-        result.path = write_cell_meshes(out_path, meshes, image_shape=tuple(shape), pixel_origin=0,
-                                        overwrite=True)
+        _store_outlines(result, out_path, meshes, shape)
     result.seconds = time.perf_counter() - started
     return result
+
+
+def _store_outlines(result, out_path, meshes, shape) -> None:
+    """THE one place a segmentation run touches an outline file (4 Dec 2026, the manual's questions, approved
+    "all recommended").
+
+    Cells found: the file is written over, and the field's "corrected by hand" marker (`.curated.json`) is
+    removed, because the outline is no longer the corrected one. No cells found and a file already there (a
+    Replace run): the old file and its marker are MOVED to `cell_meshes/backups/<stamp>/` (a folder every reader
+    of outlines passes over: they read `cell_meshes/*.mat`, never inside a folder), `result.backup` names it, and
+    no file is written, so the field reads as not segmented: Continue tries it again and the analysis door names
+    the movie. An empty file would read as outlined (`read_cell_meshes(on_empty="empty")`)."""
+    from ..cellmesh import write_cell_meshes
+    from .editor_project import CURATED_SUFFIX
+
+    out_path = Path(out_path)
+    marker = out_path.with_name(out_path.name + CURATED_SUFFIX)
+    if meshes:
+        result.path = write_cell_meshes(out_path, meshes, image_shape=tuple(shape), pixel_origin=0,
+                                        overwrite=True)
+        marker.unlink(missing_ok=True)
+        return
+    if out_path.exists():
+        import shutil
+        import time as _time
+
+        folder = out_path.parent / "backups" / _time.strftime("%Y%m%d-%H%M%S")
+        folder.mkdir(parents=True, exist_ok=True)
+        for item in (out_path, marker):
+            if item.exists():
+                shutil.move(str(item), str(folder / item.name))
+        result.backup = str(folder)
 
 
 def _recipe_field(cfg, masks, images, name, out_path, image_shape, result, started):
@@ -754,7 +808,7 @@ def _recipe_field(cfg, masks, images, name, out_path, image_shape, result, start
     same fill check and the same writer as SMTracker's path."""
     import time
 
-    from ..cellmesh import CellMesh, write_cell_meshes
+    from ..cellmesh import CellMesh
 
     cells, stats = _recipe_module(cfg.recipe).meshes_from_masks(masks)
     result.masks_found = int(stats["inside"] + stats["border"])
@@ -773,10 +827,9 @@ def _recipe_field(cfg, masks, images, name, out_path, image_shape, result, start
     result.cells = len(meshes)
     if fills:
         result.fill = max(set(fills), key=fills.count)
-    if out_path is not None and meshes:
+    if out_path is not None:
         shape = image_shape or np.asarray(images[primary]).shape[-2:]
-        result.path = write_cell_meshes(out_path, meshes, image_shape=tuple(shape), pixel_origin=0,
-                                        overwrite=True)
+        _store_outlines(result, out_path, meshes, shape)
     result.seconds = time.perf_counter() - started
     return result
 
@@ -826,7 +879,7 @@ def segment_folder(resolution, out_dir=None, cfg: SegmentConfig | None = None,
 
     for done, name in enumerate(names, start=1):
         images = {}
-        for role in resolution.resolved:
+        for role in (*resolution.resolved, *getattr(resolution, "extra", {})):
             # THE RESOLUTION KNOWS THE FILE: a loose snapshot's field is its movie's name
             # (`channels.snapshot_field`), which need not be the file's stem.
             candidate = resolution.image_path(role, name)
@@ -974,7 +1027,7 @@ def segment_conditions(conditions, roles, *, cfg: SegmentConfig | None = None,
     ``field_progress(name, done, total, result)`` is forwarded to `segment_folder` so a
     console keeps its per-field lines instead of going quiet for the length of a batch.
     """
-    from .channels import resolve_channels
+    from .channels import optional_extras, resolve_channels
 
     batch = BatchReport()
     conditions = [Path(c) for c in conditions]
@@ -997,7 +1050,7 @@ def segment_conditions(conditions, roles, *, cfg: SegmentConfig | None = None,
             want = tuple(here.channels) if (name in configs and here is not None) \
                 else roles
             resolution = resolve_channels(
-                folder, want, overrides=(overrides or {}).get(name))
+                folder, want, overrides=(overrides or {}).get(name), optional=optional_extras(want))
             if not resolution.resolved:
                 raise RuntimeError(
                     f"The image folders for {list(want)} could not be found under {folder}.")

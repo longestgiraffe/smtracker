@@ -1113,10 +1113,17 @@ def _draw_msd(fig, ax, entries, spec: FigureSpec, family: str, kind: str) -> Non
         curve, n_fit = chart["curve"], int(chart["n_fit"])
         ts = [c[0] for c in curve]
         ms = [c[1] for c in curve]
-        # THE SCREEN'S BARS (`msd_view._bars`): the SD over replicate days under Days, else the SEM over tracks
-        bars = chart.get("bars")
-        if bars is None:
-            bars = [(c[0], c[1] - c[2], c[1] + c[2]) for c in curve if c[2] > 0]
+        # THE SCREEN'S BARS (`msd_view._bars`): the SD over replicate days under Days, else the SEM over tracks on a
+        # condition's own card; the OVERVIEW draws only a spread between units (`msd_view.overview_bars`), none under
+        # None, and its export follows (4 Dec 2026: it drew the SEM the screen did not)
+        if single:
+            bars = chart.get("bars")
+            if bars is None:
+                bars = [(c[0], c[1] - c[2], c[1] + c[2]) for c in curve if c[2] > 0]
+        else:
+            from .msd_view import overview_bars
+
+            bars = overview_bars(chart)
         at = {t: m for t, m in zip(ts, ms)}
         bar_t = [t for t, _lo, _hi in bars if t in at]
         if bar_t:
@@ -1159,7 +1166,7 @@ def _draw_msd(fig, ax, entries, spec: FigureSpec, family: str, kind: str) -> Non
         ax.legend(loc="lower right", frameon=False, handletextpad=0.3)
 
 
-def _msd_source(entries, spec: FigureSpec) -> tuple:
+def _msd_source(entries, spec: FigureSpec, kind: str = "msd_condition") -> tuple:
     # "Tracks", not "Pairs": the curve's fourth value is how many tracks reach the lag (`msd_view`'s
     # ``"curve"``), and the SEM is over those tracks -- both were labelled as pairs until 16 Oct 2026.
     columns = ["Condition", "Shown as", "Lag (s)", "MSD (µm²)", "SEM over tracks (µm²)", "Tracks",
@@ -1167,7 +1174,13 @@ def _msd_source(entries, spec: FigureSpec) -> tuple:
     rows = []
     for entry in entries:
         chart = entry["result"]["chart"]
-        bars = {t: (lo, hi) for t, lo, hi in chart.get("bars") or []}
+        if kind == "msd_condition":
+            drawn = chart.get("bars") or []
+        else:
+            from .msd_view import overview_bars
+
+            drawn = overview_bars(chart)                    # what the overview drew (none under Uncertainty None)
+        bars = {t: (lo, hi) for t, lo, hi in drawn}
         for i, (lag, msd, sem, tracks) in enumerate(chart["curve"]):
             lo, hi = bars.get(lag, (None, None))
             rows.append([entry["key"], spec.shown_name(entry["name"]), float(lag),
@@ -1223,8 +1236,22 @@ def _msd_source_notes(entries, spec: FigureSpec) -> tuple:
             *(_msd_fit_line(e, spec) for e in entries))
 
 
-def msd_legend(entries, spec: FigureSpec) -> str:
-    """A drafted legend for the MSD figure: what the points, the fit and the intercept are."""
+def msd_legend(entries, spec: FigureSpec, kind: str = "msd_condition") -> str:
+    """A drafted legend for the MSD figure: what the points, the fit and the intercept are. ``kind``: the overview
+    ("msd_overlay") draws only a spread between units (`msd_view.overview_bars`), so under Uncertainty None it says no
+    bars are drawn, as the figure shows."""
+    from .msd_view import overview_bars
+
+    charts = [e["result"]["chart"] for e in entries]
+    drawn = (charts[0].get("bar_words")
+             or "± SEM over tracks (indicative only, since tracks within a replicate are not independent)")
+    if kind != "msd_condition":
+        with_bars = [c for c in charts if overview_bars(c)]
+        if with_bars:
+            drawn = with_bars[0]["bar_words"]
+        else:
+                drawn = ("with no error bars (Uncertainty: None; the SEM over tracks is indicative only, so it is drawn "
+                     "only on a condition's own card)")
     s = entries[0]["result"]["settings"]
     where = {"xy": "in the camera plane", "along": "along the cell axis",
              "across": "across the cell"}[s["direction"]]
@@ -1232,8 +1259,7 @@ def msd_legend(entries, spec: FigureSpec) -> str:
     parts = [f"Ensemble mean squared displacement (MSD) against lag time, {where}. Points "
              + ("are the mean over all pairs of positions at each lag" if s["weighted"]
                 else "are the mean of the tracks' own MSDs at each lag, each track once")
-             + " " + (entries[0]["result"]["chart"].get("bar_words")
-                      or "± SEM over tracks (indicative only, since tracks within a replicate are not independent)")
+             + " " + drawn
              + f"; filled points are the first {s['n_lags']} lags, fitted "
              + ("weighted by their number of pairs" if s["weighted"] else "with equal weights")
              + f" to MSD = {2 * ndim}·D·t + b (solid line; the dashed line extends it beyond the fit)."]
@@ -2213,7 +2239,7 @@ def _appd_strip_words(strips) -> str:
     parts = []
     if "pearson" in strips:
         parts.append("the Pearson residual per bin, (observed - expected) / sqrt(expected), about ±1 if every track "
-                     "were independent (bins expecting under one track have none; residuals beyond ±2 are red "
+                     "were independent (bins expecting under one track have none; residuals beyond ±2 are orange "
                      "when one fit is drawn)")
     if "ecdf" in strips:
         parts.append("the model's cumulative distribution minus the data's, over the per-track values, unbinned")
@@ -10496,9 +10522,9 @@ def _draw_kind(fig, kind: str, payload: dict, spec: FigureSpec, family: str,
         if not entries:
             raise FigureExportError("no MSD result to draw yet")
         _draw_msd(fig, ax, entries, spec, family, kind)
-        table = _msd_source(entries, spec)
+        table = _msd_source(entries, spec, kind)
         more = _msd_day_sheet(entries, spec)
-        legend = msd_legend(entries, spec)
+        legend = msd_legend(entries, spec, kind)
         source_notes = _msd_source_notes(entries, spec)
     else:
         fit = payload["payload"]

@@ -6640,7 +6640,12 @@ class WorkspaceWindow(QMainWindow):
             self._angles_page.chance_box.set_checked(bool(chance), animate=False)
         if "hmm" in sections:
             def restore():
-                self._restore_per_condition(self._hmm, sections["hmm"], labels)
+                from ...hmm_run import settle_seed
+
+                # a session saved while 4 states were offered (retired 4 Dec 2026): its config is put back to the
+                # standard (the Configure dialog says so when it opens), never refused
+                entry = {**sections["hmm"], "config": settle_seed(sections["hmm"].get("config"))[0]}
+                self._restore_per_condition(self._hmm, entry, labels)
                 self._angles_follow_run()
 
             attempt("hmm", restore)

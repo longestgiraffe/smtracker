@@ -714,7 +714,9 @@ def _build_window_class():
             model = self._condition_models.get(name, self._model.currentText())
             roles = self._roles_for(model)
             overrides = self._overrides_per_condition().get(name)
-            resolution = resolve_channels(here, roles, overrides=overrides)
+            from .channels import optional_extras
+
+            resolution = resolve_channels(here, roles, overrides=overrides, optional=optional_extras(roles))
             if not resolution.ok:
                 self._say(f"{name}: cannot run until every channel is resolved")
                 return

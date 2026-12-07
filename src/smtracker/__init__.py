@@ -9,6 +9,6 @@ Scope and invariants live in ``CLAUDE.md``; the phased plan lives in
 reference oracle, not maintained here.
 """
 
-__version__ = "3.0.1"
+__version__ = "3.0.2"
 
 __all__ = ["__version__"]

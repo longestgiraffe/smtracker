@@ -265,7 +265,7 @@ def compute_clustering_view(project, condition: str, *, n_lags: int = 4, feature
     import numpy as np
 
     from .canonical import without_attrs
-    from .clustering import ClusteringError, cluster_tracks, msd_features, select_k
+    from .clustering import ClusteringError, cluster_tracks, msd_features, ranked_by_D, select_k
     from .msd import MSDError
 
     from .clustering_null import null_for
@@ -289,11 +289,12 @@ def compute_clustering_view(project, condition: str, *, n_lags: int = 4, feature
                                  n_replicates=n_replicates, null_tracks=null_tracks, null_kind=null_info["kind"])
         best = selection.best_k
         report = cluster_tracks(table, k=best, n_lags=n_lags, feature=feature)
+        # the clusters by D, slowest first (the ONE order, shared mode's too); a cluster with no fittable D raises
+        clusters = ranked_by_D(report.clusters)
     except (ClusteringError, MSDError, ValueError) as exc:
         return {"condition": condition, "settings": settings, "error": f"{type(exc).__name__}: {exc}"}
 
-    # the clusters by D, slowest first, renumbered in that order
-    clusters = report.clusters.sort_values("D_um2_per_s").reset_index(drop=True)
+    # renumbered in that order
     renumber = {int(old): new for new, old in enumerate(clusters["cluster"], start=1)}
     labels = report.labels.map(renumber)
     rows = []

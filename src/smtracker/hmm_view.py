@@ -81,9 +81,10 @@ __all__ = ["STATE_CHOICES", "STATE_LABELS", "UNCERTAINTY_MODES", "UNCERTAINTY_LA
            "missing_note", "PAIR_ROWS", "RULE0_NOTE", "state_strips", "STATE_TABLE_COLUMNS", "condition_table", "CONDITION_TABLE_COLUMNS",
            "CHUNK_NOTE", "chunks_of", "corrected", "d_word", "fit_flags", "sigma_note", "unit_words"]
 
-#: The state count: fixed, or chosen by BIC over 1-3 (or 1-4, `hmm_run.BEST_MAX`) ("best"). 4 since 3 Nov 2026.
-STATE_CHOICES = ("2", "3", "4", "best")
-STATE_LABELS = ("2 states", "3 states", "4 states", "Best (BIC)")
+#: The state count: fixed, or chosen by BIC over 1-3 ("best"). Four states were offered from 3 Nov 2026 and retired on
+#: 4 Dec 2026 (the manual's questions, approved "all recommended"): above three is unmeasured, `hmm_run.MAX_STATES`.
+STATE_CHOICES = ("2", "3", "best")
+STATE_LABELS = ("2 states", "3 states", "Best (BIC)")
 #: Chunks since 3 Nov 2026 (`hmm_run`): SQD's random pseudo-replicates, fitted as replicates.
 UNCERTAINTY_MODES = ("none", "day", "movie", "cell", "chunk")
 UNCERTAINTY_LABELS = ("None", "Replicates", "Movies", "Cells", "Chunks")
@@ -474,7 +475,9 @@ def _exit_bands(boot, n: int) -> dict:
 
 
 def _names(n: int) -> list[str]:
-    return ["slow", "fast"] if n == 2 else ["slow", "middle", "fast"] if n == 3 else ["state 1"]
+    """The n states' names, slowest first: slow / fast, slow / middle / fast, else "state 1" .. "state n" (4 Dec 2026:
+    any count has names, so a result of another count, e.g. a session saved with four states, cannot raise)."""
+    return ["slow", "fast"] if n == 2 else ["slow", "middle", "fast"] if n == 3 else [f"state {k + 1}" for k in range(n)]
 
 
 #: What a D on the per-spot fit's floor reads (`hmm.d_at_floor`, 10 Nov 2026): never the floor as a value.

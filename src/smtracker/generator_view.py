@@ -6,19 +6,22 @@ its controls back; it holds no rule of its own (the thin-Qt rule).
 THE STATE is a dict the window edits in place::
 
     {"fields": {recipe field: value},                       every scalar setting of `generator.Recipe`
-     "preset": "clean" | "nikon2" | "nikon1",               the movies' imperfections last applied
+     "preset": "clean" | "nikon2" | "nikon1" | "mine:<name>" | "custom",
+                                                            the preset whose values the form holds (`matching_preset`)
      "conditions": [ {"name", "switching": "none" | "exchange" | "matrix", "exchange_per_s", "replicate_sd",
                       "populations": [{"name", "D", "share", "where"}],
                       "matrix": [[rate, ...], ...],
                       "kinetics": None | {"minutes": "-6, -4, ...", "delay_s", "half_time_s",
                                           "onset_sd_replicate_s", "onset_sd_cell_s", "mock",
-                                          "after": [{"D", "share"}], "after_matrix": [[...]]}} ]}
+                                          "after": [{"D", "share"}], "after_matrix": [[...]]},
+                      "kinetics_kept": the block while kinetics is off (absent otherwise; never built)} ]}
 
 No Qt, no numpy beyond what `generator` needs.
 """
 from __future__ import annotations
 
 import copy
+import math
 import re
 from dataclasses import dataclass, replace
 
@@ -26,7 +29,7 @@ from . import generator as gen
 
 __all__ = ["Field", "FIELDS", "SECTIONS", "SWITCHING", "SWITCHING_WORDS", "WHERE_WORDS", "default_state",
            "warnings", "parse_fractions", "PRESET_FIELDS", "OWN_PRESET", "preset_choices", "add_preset",
-           "remove_preset", "preset_from_state",
+           "remove_preset", "preset_from_state", "matching_preset", "CUSTOM_PRESET",
            "recipe_to_state", "state_to_recipe", "problems", "summary_lines", "parse_minutes", "add_population",
            "remove_population", "add_condition", "remove_condition", "set_kinetics", "apply_preset",
            "visible_sections", "folder_name", "next_stage"]
@@ -56,8 +59,9 @@ FIELDS = (
     Field("cell_length_range_high", "Cells", "Longest cell", "µm", low=0.5, high=20, decimals=2),
     Field("cell_width_um", "Cells", "Cell width", "µm", low=0.2, high=5, decimals=2),
     Field("cells_per_movie", "Cells", "Cells per movie", kind="int", low=1, high=60),
-    Field("molecules_per_cell", "Cells", "Molecules per cell", "mean", low=0.5, high=500, decimals=1,
-          help="How many molecules each cell shows over the movie."),
+    Field("molecules_per_cell", "Cells", "Molecules per cell", "median", low=0.5, high=500, decimals=1,
+          help="How many molecules each cell shows over the movie: the median. With a spread above 0 (the log SD "
+               "below) the mean is higher, by the factor e^(SD²/2)."),
     Field("molecules_sd_log", "Cells", "Molecules per cell, spread", "log SD", low=0, high=3, decimals=2),
     Field("dims", "Cells", "Molecules move in", kind="choice", choices=((3, "3D, the cell's volume"),
                                                                        (2, "2D, its projection"))),
@@ -140,8 +144,9 @@ SWITCHING_WORDS = {"none": "No switching", "exchange": "Shares and an exchange r
                    "matrix": "A rate between every pair"}
 SWITCHING_NOTES = {
     "none": "Each molecule keeps its population; the shares say how many start in each.",
-    "exchange": "Molecules switch so that the shares hold, leaving their population at this rate. Where a "
-                "population lives in a place, a short pilot sets the rates so the shares are met.",
+    "exchange": "The exchange rate sets how fast molecules switch while the shares hold: a population is left at "
+                "up to this rate, a rare one fast and a common one slowly. Where a population lives in a place, a "
+                "short pilot sets the rates so the shares are met.",
     "matrix": "Rate from the population of the row into that of the column, per second. Into a population with "
               "a place, it is the rate while the molecule is inside that place.",
 }
@@ -159,7 +164,8 @@ def _matrix_text(rates) -> list:
     return [[float(x) for x in row] for row in rates]
 
 
-def recipe_to_state(recipe: gen.Recipe) -> dict:
+def recipe_to_state(recipe: gen.Recipe, library: dict | None = None) -> dict:
+    """The form of a recipe. ``library``: the user's own presets (`add_preset`), for `matching_preset`."""
     fields = {}
     for f in FIELDS:
         if f.key in _SPLIT:
@@ -198,7 +204,9 @@ def recipe_to_state(recipe: gen.Recipe) -> dict:
     #: the recipe's values the form has no field for (the note, a beam's centre from a recipe file), kept as they are
     covered = {_SPLIT.get(f.key, (f.key, 0))[0] for f in FIELDS} | {"conditions"}
     extra = {name: _plain(getattr(recipe, name)) for name in gen.Recipe.__dataclass_fields__ if name not in covered}
-    return {"fields": fields, "preset": "nikon2", "conditions": conditions, "extra": extra}
+    state = {"fields": fields, "preset": CUSTOM_PRESET, "conditions": conditions, "extra": extra}
+    state["preset"] = matching_preset(state, library)
+    return state
 
 
 def _plain(value):
@@ -280,14 +288,23 @@ def state_to_recipe(state: dict) -> gen.Recipe:
 
 
 def problems(state: dict) -> list:
-    """Every reason the form cannot be built, in words (empty when it can)."""
+    """Every reason the form cannot be built, in words (empty when it can): `generator.check`, then, for a form it
+    passes, `generator.preflight` (cells that do not fit the field, regions that never overlap where a switch needs
+    it), so that they stand in the list before Build and Build stays off (4 Dec 2026, the manual's questions,
+    approved 'all recommended'; the build keeps its own refusals as the backstop)."""
     try:
         recipe = state_to_recipe(state)
     except gen.GeneratorError as exc:
         return [str(exc)]
     except (TypeError, ValueError, KeyError) as exc:
         return [f"The form cannot be read: {exc}"]
-    return gen.check(recipe)
+    found = gen.check(recipe)
+    if found:
+        return found
+    try:
+        return gen.preflight(recipe)
+    except (gen.GeneratorError, ValueError, IndexError):      # an odd form the quick test cannot place: the build says
+        return []
 
 
 def _size_words(n_bytes: int) -> str:
@@ -341,16 +358,54 @@ PRESET_FIELDS = tuple(sorted(set(gen.realism_preset("clean")) | {
     "numerical_aperture"}))
 #: A preset of the user's own is named with this mark in front, so it cannot take a built-in's name.
 OWN_PRESET = "mine:"
+#: The form's movie values are no preset's (edited, or loaded from a recipe made so).
+CUSTOM_PRESET = "custom"
+CUSTOM_WORDS = "Custom (edited)"
+
+
+def _same_values(fields: dict, values: dict) -> bool:
+    for key, value in values.items():
+        if key not in fields:
+            continue
+        have = fields[key]
+        if isinstance(value, str) or isinstance(have, str):
+            if value != have:
+                return False
+        elif not math.isclose(float(have), float(value), rel_tol=1e-9, abs_tol=1e-9):
+            return False
+    return True
+
+
+def matching_preset(state: dict, library: dict | None = None) -> str:
+    """The preset whose values the form's movie fields hold: the one the state names where it still matches, else the
+    first of the built-in presets, then the user's own, that does, else `CUSTOM_PRESET`. One rule for the first
+    opening, a loaded recipe, an example and the row when it is drawn (4 Dec 2026, the manual's questions, approved
+    'all recommended': "Start from" read Nikon 2 whatever the values were)."""
+    fields = state["fields"]
+    names = [k for k, _w in preset_choices(library)]
+
+    def values(key):
+        return (library or {}).get(key[len(OWN_PRESET):]) if key.startswith(OWN_PRESET) else gen.realism_preset(key)
+
+    current = state.get("preset")
+    for key in ([current] if current in names else []) + names:
+        have = values(key)
+        if have is not None and _same_values(fields, have):
+            return key
+    return CUSTOM_PRESET
 
 
 def preset_from_state(state: dict) -> dict:
     return {key: state["fields"][key] for key in PRESET_FIELDS if key in state["fields"]}
 
 
-def preset_choices(library: dict | None) -> list:
-    """``[(key, words)]``: the built-in presets, then the user's own (``OWN_PRESET + name``), alphabetically."""
+def preset_choices(library: dict | None, current: str | None = None) -> list:
+    """``[(key, words)]``: the built-in presets, then the user's own (``OWN_PRESET + name``), alphabetically; with
+    ``current`` `CUSTOM_PRESET`, "Custom (edited)" first (it is shown, never chosen)."""
     out = [(k, gen.REALISM_WORDS[k]) for k in gen.REALISM_PRESETS]
     out += [(OWN_PRESET + name, name) for name in sorted(library or {}, key=str.lower)]
+    if current == CUSTOM_PRESET:
+        out.insert(0, (CUSTOM_PRESET, CUSTOM_WORDS))
     return out
 
 
@@ -415,35 +470,60 @@ def _even_shares(pops: list) -> None:
     pops[-1]["share"] = round(1.0 - share * (len(pops) - 1), 4)
 
 
+def _rescale_shares(pops: list, new: int | None = None) -> None:
+    """The shares scaled to add up to 1, each keeping its proportion to the others. ``new``: the index of a
+    population just added, which takes 1 / k of the whole (k the count with it) while the others share the rest in
+    their proportions. Where the others hold no share at all they are made even. The residual of the 4-decimal
+    rounding goes to the largest, so the sum is exactly 1 (4 Dec 2026, the manual's questions, approved 'all
+    recommended': adding or removing a population reset every share to even)."""
+    k = len(pops)
+    others = [i for i in range(k) if i != new]
+    total = sum(max(float(pops[i]["share"]), 0.0) for i in others)
+    if not others or total <= 0:
+        _even_shares(pops)
+        return
+    room = 1.0 - (1.0 / k if new is not None else 0.0)
+    for i in others:
+        pops[i]["share"] = round(max(float(pops[i]["share"]), 0.0) / total * room, 4)
+    if new is not None:
+        pops[new]["share"] = round(1.0 / k, 4)
+    biggest = max(range(k), key=lambda i: pops[i]["share"])
+    pops[biggest]["share"] = round(1.0 - sum(p["share"] for i, p in enumerate(pops) if i != biggest), 4)
+
+
 def add_population(cond: dict) -> None:
-    """One more population (a free one, D 1, anywhere in the cell); the shares made even, the matrices grown."""
+    """One more population (a free one, D 1, anywhere in the cell) taking 1 / (k + 1) of the shares, the others keeping
+    their proportions (the kinetics' after-shares likewise); the matrices grown."""
     if len(cond["populations"]) >= gen.MAX_POPULATIONS:
         raise gen.GeneratorError(f"At most {gen.MAX_POPULATIONS} populations.")
     cond["populations"].append({"name": "", "D": 1.0, "share": 0.0, "where": "cell"})
-    _even_shares(cond["populations"])
+    _rescale_shares(cond["populations"], new=len(cond["populations"]) - 1)
     k = len(cond["populations"])
     cond["matrix"] = _resize(cond["matrix"], k)
-    if cond.get("kinetics"):
-        cond["kinetics"]["after"].append({"D": 1.0, "share": 0.0})
-        _even_shares(cond["kinetics"]["after"])
-        cond["kinetics"]["after_matrix"] = _resize(cond["kinetics"]["after_matrix"], k)
+    for key in ("kinetics", "kinetics_kept"):
+        if cond.get(key):
+            cond[key]["after"].append({"D": 1.0, "share": 0.0})
+            _rescale_shares(cond[key]["after"], new=k - 1)
+            cond[key]["after_matrix"] = _resize(cond[key]["after_matrix"], k)
 
 
 def remove_population(cond: dict, index: int) -> None:
-    """Remove one population (never the last); the shares made even, its row and column taken out."""
+    """Remove one population (never the last); the rest rescaled to add up to 1 in their proportions (the kinetics'
+    after-shares likewise), its row and column taken out."""
     if len(cond["populations"]) <= 1:
         raise gen.GeneratorError("A condition needs at least one population.")
     del cond["populations"][index]
-    _even_shares(cond["populations"])
+    _rescale_shares(cond["populations"])
     cond["matrix"] = [[x for j, x in enumerate(row) if j != index] for i, row in enumerate(cond["matrix"])
                       if i != index]
     if len(cond["populations"]) == 1:
         cond["switching"] = "none"
-    if cond.get("kinetics"):
-        del cond["kinetics"]["after"][index]
-        _even_shares(cond["kinetics"]["after"])
-        cond["kinetics"]["after_matrix"] = [[x for j, x in enumerate(row) if j != index]
-                                            for i, row in enumerate(cond["kinetics"]["after_matrix"]) if i != index]
+    for key in ("kinetics", "kinetics_kept"):
+        if cond.get(key):
+            del cond[key]["after"][index]
+            _rescale_shares(cond[key]["after"])
+            cond[key]["after_matrix"] = [[x for j, x in enumerate(row) if j != index]
+                                         for i, row in enumerate(cond[key]["after_matrix"]) if i != index]
 
 
 def add_condition(state: dict, copy_of: int | None = None) -> int:
@@ -466,10 +546,20 @@ def remove_condition(state: dict, index: int) -> None:
 
 
 def set_kinetics(cond: dict, on: bool, movies_per_replicate: int) -> None:
-    """Kinetics on: a schedule of ``movies_per_replicate`` movies (three before the addition, the rest after, as
-    SynK), the populations after equal to before (change them to make an effect); off: none."""
+    """Kinetics on: the block kept from when it was turned off, if there is one for these populations (its minutes,
+    delay and typed after-values, a COPY that does not follow later edits of the populations), else a schedule of
+    ``movies_per_replicate`` movies (three before the addition, the rest after, as SynK) with the populations after
+    equal to before (change them to make an effect). Off: ``kinetics`` is None, so the build ignores it entirely,
+    and the block waits in ``kinetics_kept`` (4 Dec 2026, the manual's questions, approved 'all recommended';
+    `state_to_recipe` never reads ``kinetics_kept``)."""
     if not on:
+        if cond.get("kinetics"):
+            cond["kinetics_kept"] = cond["kinetics"]
         cond["kinetics"] = None
+        return
+    kept = cond.pop("kinetics_kept", None)
+    if kept and len(kept["after"]) == len(cond["populations"]):
+        cond["kinetics"] = kept
         return
     n = int(movies_per_replicate)
     before = max(1, min(3, n // 3))

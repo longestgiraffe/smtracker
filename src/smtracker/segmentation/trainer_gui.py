@@ -24,6 +24,15 @@ CELL FILTER uses, so a label cannot disagree with the analysis about which pixel
 **NOTHING HERE DECIDES WHETHER A MODEL IS GOOD.** `training.score_against_base` measures
 the new model AND the one it came from on held-out fields, and the store keeps both. A
 model that was never scored is listed as exactly that.
+
+(4 Dec 2026, the manual's questions, approved "all recommended"): Train here now DOES score the
+model, right after training, on the bundle's held-out fields (`training.score_trained_model`; the
+base model of a fine-tune, `compare_with` for one trained from scratch), says the result in the
+console, and Save stores it with the model when the file saved is the one that was scored. A
+scoring that fails is said, and no score is stored. The field list reads "N of M corrected in the
+editor" (the editor's `.curated.json` markers), with an "Only corrected fields" tick (off); a
+rebuild empties `training_set/` first, after a confirmation (`training.clear_training_set`); a
+chosen folder that is itself a condition is tried first.
 """
 from __future__ import annotations
 
@@ -56,7 +65,8 @@ def _build_window_class():
         """Trains off the GUI thread. It CALLS; it does not compute."""
 
         line = Signal(str)
-        done = Signal(object)
+        #: the trained model's path, and `training.score_trained_model`'s result
+        done = Signal(object, object)
         failed = Signal(str)
 
         def __init__(self, bundle):
@@ -65,10 +75,11 @@ def _build_window_class():
 
         def run(self):
             try:
-                from .training import train_bundle
+                from .training import score_trained_model, train_bundle
 
                 path = train_bundle(self._bundle, on_line=self.line.emit)
-                self.done.emit(path)
+                self.line.emit("Scoring the new model and its base on the held-out fields...")
+                self.done.emit(path, score_trained_model(self._bundle, path, on_line=self.line.emit))
             except Exception as exc:                      # noqa: BLE001 - reported
                 import traceback
 
@@ -87,6 +98,9 @@ def _build_window_class():
             self._bundle = None
             self._thread = None
             self._worker = None
+            #: the model Train here made and its score (`training.score_trained_model`), until the next build
+            self._trained_model = None
+            self._score = None
 
             central = QWidget()
             layout = QVBoxLayout(central)
@@ -125,6 +139,13 @@ def _build_window_class():
             self._image_folder.currentTextChanged.connect(lambda _t: self._rescan())
             row.addWidget(self._image_folder)
             what_layout.addLayout(row)
+            self._only_corrected = QCheckBox("Only corrected fields")
+            self._only_corrected.setChecked(False)
+            self._only_corrected.setToolTip(
+                "Train only on fields whose outlines you saved in the editor. Off: every outline file that "
+                "has an image, including automatic ones. It does not apply to label images.")
+            self._only_corrected.toggled.connect(lambda _on: self._refresh_counts())
+            what_layout.addWidget(self._only_corrected)
             layout.addWidget(what)
 
             # ── how ──────────────────────────────────────────────────────────
@@ -292,22 +313,33 @@ def _build_window_class():
             self._conditions_list.blockSignals(True)
             self._conditions_list.clear()
             self._conditions = []
-            folders = [p for p in sorted(self._root.iterdir()) if p.is_dir()]
-            if not folders:
-                folders = [self._root]
-            for folder in folders:
+            self._only_corrected.setEnabled(self._labels_from.currentIndex() == 0)
+
+            def scan(folder):
                 try:
                     found, missing = discover_training_fields(
                         folder, image_folder=self._image_folder.currentText(),
                         **self._label_kwargs())
                 except TrainingError:
-                    continue
-                if not found:
-                    continue
+                    return None
+                return (found, missing) if found else None
+
+            # THE CHOSEN FOLDER FIRST (4 Dec 2026): one condition folder, chosen itself, found nothing because
+            # only its sub-folders were tried. It is a condition when it holds its own images and outlines;
+            # otherwise its sub-folders are.
+            own = scan(self._root)
+            found_in = ([(self._root, own)] if own is not None else
+                        [(p, got) for p in sorted(self._root.iterdir()) if p.is_dir()
+                         and (got := scan(p)) is not None])
+            for folder, (found, missing) in found_in:
                 self._conditions.append((folder, found))
+                if found[0].kind == "mesh":
+                    n_corrected = sum(1 for f in found if f.corrected)
+                    head = f"{folder.name}: {n_corrected} of {len(found)} corrected in the editor"
+                else:
+                    head = f"{folder.name}: {len(found)} field(s) with label images"
                 item = QListWidgetItem(
-                    f"{folder.name}: {len(found)} corrected field(s)"
-                    + (f", {len(missing)} label(s) with no image" if missing else ""))
+                    head + (f", {len(missing)} label(s) with no image" if missing else ""))
                 item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
                 item.setCheckState(Qt.Checked)
                 self._conditions_list.addItem(item)
@@ -318,12 +350,16 @@ def _build_window_class():
             self._refresh_counts()
 
         def _chosen_fields(self) -> list:
-            """Every field from the ticked conditions."""
+            """Every field from the ticked conditions; with "Only corrected fields" ticked, those saved in the editor."""
+            from .training import corrected_only
+
             out = []
             for index, (_folder, found) in enumerate(self._conditions):
                 item = self._conditions_list.item(index)
                 if item is not None and item.checkState() == Qt.Checked:
                     out.extend(found)
+            if self._only_corrected.isChecked() and self._only_corrected.isEnabled():
+                out = corrected_only(out)
             return out
 
         def _refresh_counts(self) -> None:
@@ -335,12 +371,23 @@ def _build_window_class():
 
         # -- build, train, export ---------------------------------------------
         def _build_clicked(self) -> None:
-            from .training import TrainingError, build_training_set
+            from .training import TrainingError, build_training_set, clear_training_set
 
             fields = self._chosen_fields()
             if not fields:
                 return
             out = self._root / "training_set"
+            if out.is_dir() and any(out.iterdir()):
+                # A REBUILD WROTE BESIDE THE OLD PAIRS and training read them all (4 Dec 2026)
+                if QMessageBox.question(
+                        self, "Build again?",
+                        f"{out.name}/ holds a training set from an earlier build. Building again empties it "
+                        f"first, so no old field is trained on. A model trained in it is moved to "
+                        f"trained_models_earlier/. Continue?") != QMessageBox.Yes:
+                    return
+                moved = clear_training_set(out)
+                if moved is not None:
+                    self._say(f"The model trained in the earlier set was moved to {moved}.")
             try:
                 scratch = self._base.currentText() == SCRATCH_LABEL
                 built = build_training_set(
@@ -356,6 +403,7 @@ def _build_window_class():
                 self._say(f"Could not build a training set: {exc}")
                 return
             self._bundle = built.root
+            self._trained_model, self._score = None, None
             self._say("", *built.summary().splitlines())
             self._export.setEnabled(True)
             self._train.setEnabled(bool(getattr(self, "_can_train", False)))
@@ -381,10 +429,12 @@ def _build_window_class():
             self._worker.failed.connect(self._crashed)
             self._thread.start()
 
-        def _trained(self, path) -> None:
-            self._say(f"Trained: {path}",
-                      "Score it against the base model on the held-out fields before "
-                      "using it. 'Save a model file…' records that comparison.")
+        def _trained(self, path, result) -> None:
+            from .training import score_words
+
+            self._trained_model = str(path)
+            self._score = result if result.get("scored") else None
+            self._say(f"Trained: {path}", score_words(result))
             self._stop_thread()
 
         def _crashed(self, text: str) -> None:
@@ -460,6 +510,15 @@ def _build_window_class():
             except SegmentationError as exc:
                 self._say(f"Not saved: {exc}")
                 return
+            # THE SCORE GOES WITH THE FILE IT WAS MEASURED ON, never another one
+            score_note = "no score stored"
+            if self._score is not None and self._trained_model is not None:
+                if Path(chosen).resolve() == Path(self._trained_model).resolve():
+                    info.update(score=self._score["model"], base_score=self._score["base"],
+                                compared_with=self._score["compared_with"])
+                    score_note = "with its held-out score"
+                else:
+                    score_note = "no score stored: this is not the file that was scored"
             try:
                 ms.save_model(name.strip(), chosen, comment=comment.strip(), **info)
             except ms.ModelStoreError as exc:
@@ -474,7 +533,7 @@ def _build_window_class():
                 ms.save_model(name.strip(), chosen, comment=comment.strip(),
                               overwrite=True, **info)
             self._refresh_models()
-            self._say(f"Saved {name.strip()!r}.")
+            self._say(f"Saved {name.strip()!r}; {score_note}.")
 
         def _bundle_info(self) -> dict:
             """What the built set says, so a saved model records what it saw."""
@@ -490,7 +549,7 @@ def _build_window_class():
             except (OSError, ValueError):
                 return {"base_model": self._base.currentText()}
             return {
-                "base_model": info.get("base_model", ""),
+                "base_model": info.get("base_model") or "",
                 "channels": tuple(info.get("channels", ())),
                 "conditions": tuple(sorted(
                     {f.split("__")[0] for f in info.get("train_fields", ())})),

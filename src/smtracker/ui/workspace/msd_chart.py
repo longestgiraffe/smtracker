@@ -31,6 +31,7 @@ from qtpy.QtWidgets import QHBoxLayout, QScrollArea, QStackedWidget, QVBoxLayout
 from ... import chart_text, figstyle
 from ...msd_view import (
     days_hover,
+    overview_bars,
     has_per_cell,
     per_cell_csv,
     PAGE_NOTES,
@@ -329,8 +330,8 @@ class MSDOverlayChart(_CurveAxes):
         for _name, chart, colour in entries:
             c = QColor(colour or _DATA)
             self._draw_fit(p, chart, c, px, py)
-            day_bars = (chart.get("bar_words") or "").startswith(("± SD over", "95 % interval"))
-            self._draw_curve(p, chart, c, px, py, radius=2.8, whiskers=day_bars)
+            # the overview's bars are `msd_view.overview_bars` (the rule its export reads too): none under None
+            self._draw_curve(p, chart, c, px, py, radius=2.8, whiskers=bool(overview_bars(chart)))
         p.restore()
         if not pl.get("keyless"):
             self._legend(p, [(colour or _DATA, name, "dot") for name, _c, colour in entries],

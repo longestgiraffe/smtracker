@@ -198,7 +198,8 @@ class CropPanel(QWidget):
 
         self._rule.addItems(list(CROP_START_RULES))
         self._rule.setToolTip(
-            "strictest takes the latest of the three floors, so every criterion is met. "
+            "Strictest starts at the longest flat stretch of the frame mean, or at the "
+            "latest of the density, amplitude and field-mean floors if none is flat. "
             "The others use one criterion on its own.")
         # "keep tail  1 spots/frame" said nothing about what the number DID. It is a
         # cut: frames after the density last reached this value are dropped, because

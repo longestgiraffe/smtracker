@@ -30,7 +30,9 @@ its MODULE at call time (so one fake replaces it for the window and the batch al
 
 DISCOVERY IS THE WINDOWS' OWN: `prep_model.open_session` for tracking, `outline_model.
 open_outlines` for segmentation, once per parent. No deeper search (the folders above a movie
-carry no meaning). Each condition carries its `organise.folder_layout`.
+carry no meaning). Each condition carries its `organise.folder_layout`. Acquisitions loose
+beside a parent's conditions are named in one more row per parent, in the preparation
+window's words (`prep_model.loose_note`; 4 Dec 2026).
 
 MOVIES AT ONCE, CONDITIONS IN TURN (23 Oct 2026; was: up to ``sessions`` u-track conditions side by side,
 TrackMate one movie at a time). Conditions run one after another, and within each ``sessions`` movies run side
@@ -196,11 +198,30 @@ def parent_of_projects(parent: Path, names: list, *, what: str) -> str:
             f"{'s' if len(names) != 1 else ''} one level down ({listed}); add each as a parent folder")
 
 
+#: The name of a parent's note row naming acquisitions left loose beside its conditions.
+LOOSE_ROW_NAME = "loose acquisitions"
+
+
+def _loose_row(parent: Path, names) -> list:
+    """``[note row]`` when acquisitions sit loose in ``parent`` beside its conditions (in
+    the preparation window's words, `prep_model.loose_note`), else ``[]``. The batches left
+    them out without a word (4 Dec 2026, the manual's questions, approved 'all
+    recommended'); the row is never ready, so the report names them too."""
+    from .prep_model import loose_note
+
+    note = loose_note(parent, names)
+    if not note:
+        return []
+    return [BatchCondition(parent=parent, name=LOOSE_ROW_NAME, folder=None, error=note)]
+
+
 def scan_tracking(parents, *, live=None) -> list:
     """Every condition under every parent, as `prep_model.open_session` finds them (the
     preparation window's own discovery), each with its layout. ``live`` maps a folder to a
     `snapshot` of the window's session, which wins over the folder read fresh. A parent in
-    which nothing can be prepared is ONE row naming why. Listings and crops.json only."""
+    which nothing can be prepared is ONE row naming why, and acquisitions loose beside a
+    parent's conditions one more row naming them (`_loose_row`). Listings and crops.json
+    only."""
     from .organise import folder_layout
     from .prep_model import PrepError, open_session
 
@@ -225,6 +246,7 @@ def scan_tracking(parents, *, live=None) -> list:
             layout = getattr(chosen, "layout", None) or folder_layout(state.folder)
             out.append(BatchCondition(parent=parent, name=name, folder=Path(state.folder),
                                       state=chosen, layout=layout))
+        out.extend(_loose_row(parent, list(states)))
     return out
 
 
@@ -434,16 +456,21 @@ def _outcome(row: dict, result, error: str) -> dict:
                movies_stopped=stopped, tracks=out.get("tracks"),
                usable_tracks=out.get("usable_tracks"), error="")
     verdict = str(result.get("verdict") or "").strip().splitlines()
+    # A REPLACING RUN THAT DID NOT FINISH put the earlier results back for the movies it did
+    # not track (`replacerun`, 4 Dec 2026): the report says how many, and where the rest went
+    kept = (f"; {int(out['kept_earlier'])} movie(s) kept their earlier results (the rest "
+            f"of the earlier run is in {out.get('earlier_results')})"
+            if out.get("kept_earlier") else "")
     if stopped:
         return dict(row, status=STATUS_STOPPED,
-                    error=f"{stopped} movie(s) not run: the batch was stopped")
+                    error=f"{stopped} movie(s) not run: the batch was stopped" + kept)
     if not tracked:
         return dict(row, status=STATUS_FAILED,
-                    error=(verdict[0] if verdict else "no movie was tracked"))
+                    error=(verdict[0] if verdict else "no movie was tracked") + kept)
     if failed:
         return dict(row, status=STATUS_PARTIAL,
                     error=next((v for v in verdict if v.startswith("Failed")),
-                               f"{failed} movie(s) failed"))
+                               f"{failed} movie(s) failed") + kept)
     return dict(row, status=STATUS_TRACKED)
 
 
@@ -650,7 +677,8 @@ def finished_summary(rows, *, what: str = "Tracking", report=None,
 def scan_outlines(parents, *, model: str | None = None) -> list:
     """Every condition under every parent, as `outline_model.open_outlines` finds them (the
     outlines window's own discovery), each set to ``model`` (the options' standard) and
-    carrying its layout. A parent with nothing to segment is ONE row naming why."""
+    carrying its layout. A parent with nothing to segment is ONE row naming why, and
+    acquisitions loose beside a parent's conditions one more row naming them (`_loose_row`)."""
     from .organise import folder_layout
     from .segmentation.outline_model import OutlineError, open_outlines
 
@@ -673,6 +701,7 @@ def scan_outlines(parents, *, model: str | None = None) -> list:
             seen.add(key)
             out.append(BatchCondition(parent=parent, name=name, folder=Path(cond.folder),
                                       state=cond, layout=folder_layout(cond.folder)))
+        out.extend(_loose_row(parent, list(found)))
     return out
 
 

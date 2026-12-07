@@ -119,17 +119,26 @@ def _grey(image) -> tuple:
 def preview(image, params: ClassicalParams) -> dict:
     """What a run would write for ``image`` with ``params``: the grey image (bytes), every cell's outline as the run
     draws it (``[[x, y], ...]``, 0-based pixels), and every dropped candidate with its reason."""
-    from .masks import MaskConfig, build_capsule
+    from .masks import build_capsule
+    from .segment import _label_verdicts, classical_config
 
     width, height, pixels = _grey(image)
     labels = segment(image, params)
-    outlines = []
-    for lab in [v for v in np.unique(labels) if v]:
-        fit = build_capsule(labels == lab, MaskConfig(cell_width_px=float(params.cell_width_px)))
+    # THE RUN'S OWN CONFIG AND FILTERS (4 Dec 2026, the manual's questions, approved "all recommended"): the capsule
+    # fit at the settings' cell width, and the size and border filters of `segment.segment_field`, so the page shows
+    # what a run writes
+    cfg = classical_config(params)
+    outlines, filtered = [], []
+    for region, why in _label_verdicts(labels, cfg):
+        if why:
+            row, col = region.centroid
+            filtered.append({"x": float(col), "y": float(row), "why": why})
+            continue
+        fit = build_capsule(labels == region.label, cfg.mask_config)
         if fit.ok:
             outlines.append([[float(x), float(y)] for x, y in np.asarray(fit.outline)])
     dropped = [{"x": float(col), "y": float(row), "why": why}
-               for (row, col), kept, why in explain(image, params) if not kept]
+               for (row, col), kept, why in explain(image, params) if not kept] + filtered
     n = len(outlines)
     return {"width": width, "height": height, "pixels": pixels, "outlines": outlines, "dropped": dropped,
             "count": n, "caption": (f"{n} cell{'s' if n != 1 else ''} with these settings"

@@ -1669,9 +1669,9 @@ def movie_curves(movie, *, name=None, probe_every: int = 25,
 #: "strictest" FIRST, because it is the only one that satisfies all three
 #: criteria; the individual rules stay so a floor can be read on its own.
 #: "strictest" replaces "defensible", which said the right thing in a word nobody
-#: reaches for. It is the LATEST of the three floors, i.e. the one that satisfies every
-#: criterion rather than one of them. The old name is still accepted so a recorded
-#: proposal keeps loading.
+#: reaches for. It is `CropFloor.earliest_defensible`: the start of the longest flat
+#: stretch of the frame mean, and only where no stretch is flat the LATEST of the three
+#: floors. The old name is still accepted so a recorded proposal keeps loading.
 CROP_START_RULES = ("strictest", "density", "amplitude", "field_mean")
 
 #: The fewest frames a proposed range may keep: the shortest track the analysis keeps has
@@ -1725,8 +1725,16 @@ def propose_crop(curves: MovieCurves, *, start_rule: str,
         start = curves.floor.earliest_defensible
     else:
         start = getattr(curves.floor, f"by_{start_rule}")
-    start_reason = ("the latest of all three floors" if start_rule == "strictest"
-                    else f"crop floor by {start_rule.replace('_', ' ')}")
+    # THE REASON NAMES THE RULE THAT DECIDED (4 Dec 2026, the manual's questions, approved
+    # 'all recommended'): it said "the latest of all three floors" also where the flat
+    # stretch set the start, which is the usual case (`earliest_defensible`).
+    if start_rule == "strictest":
+        start_reason = ("the start of the longest flat stretch of the frame mean"
+                        if curves.floor.by_flat is not None else
+                        "the latest of the density, amplitude and field-mean floors "
+                        "(no stretch is flat for long enough)")
+    else:
+        start_reason = f"crop floor by {start_rule.replace('_', ' ')}"
     if start_frame is not None:
         start_frame = int(start_frame)
         if start_frame >= curves.n_frames:

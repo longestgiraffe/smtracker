@@ -225,9 +225,10 @@ def run_action(cond: OutlineCondition, *, replace: bool = False) -> str:
 
 def resolve(cond: OutlineCondition) -> OutlineCondition:
     """Re-resolve the condition's images for its model and overrides, and its fields."""
-    from .channels import common_fields, resolve_channels
+    from .channels import common_fields, optional_extras, resolve_channels
 
-    cond.resolution = resolve_channels(cond.folder, cond.roles, overrides=cond.overrides)
+    cond.resolution = resolve_channels(cond.folder, cond.roles, overrides=cond.overrides,
+                                       optional=optional_extras(cond.roles))
     cond.fields = common_fields(cond.resolution) if cond.resolution.ok else []
     cond.outlines = existing_outlines(cond.folder)
     return cond
@@ -382,7 +383,7 @@ def segment_condition(cond: OutlineCondition, *, use_gpu: bool, replace: bool = 
                "seconds": float(result.seconds), "error": result.error,
                "alignment": result.alignment,
                "shift": float(getattr(result, "alignment_shift_px", 0.0) or 0.0),
-               "fill": result.fill}
+               "fill": result.fill, "backup": result.backup}
         rows.append(row)
         if on_field is not None:
             on_field(done, total, row)
@@ -437,6 +438,10 @@ def field_line(done: int, total: int, row: dict) -> str:
     if row["error"]:
         return head + f"failed: {row['error']}"
     text = head + f"{row['cells']} cells from {row['masks']} masks"
+    if row.get("backup"):
+        # (4 Dec 2026, the manual's questions, approved "all recommended"): Replace found nothing, so the earlier
+        # outline was moved aside and the field reads as not segmented
+        text = head + "0 cells; the earlier outline was moved to backups/"
     if row["rejected"]:
         text += "   (rejected: " + ", ".join(f"{n} {k}" for k, n in row["rejected"].items()) + ")"
     text += f"   {row['seconds']:.1f} s"

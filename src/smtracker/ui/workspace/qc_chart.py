@@ -1984,7 +1984,7 @@ class QCConditionDetail(QWidget):
         self.in_cell_chart = InCellShareChart(t)
         self._cards = {
             "length": _PanelCard(t, "Track-length distribution", self.length_chart),
-            "frame": _PanelCard(t, "Localizations per frame", self.frame_chart),
+            "frame": _PanelCard(t, "Neighbor share", self.frame_chart),
             "groups": _PanelCard(t, "N per group", self.group_table, flush=True),
             "outliers": _PanelCard(t, "Per-cell outliers", self.outlier_chart),
             "incell": _PanelCard(t, "Tracks inside a cell outline, per movie",

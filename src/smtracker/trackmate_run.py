@@ -1097,8 +1097,12 @@ RUN_RECORD_FILENAME = "run.json"
 def record_run(output_dir, *, settings, movies, crops=None, pixel_size_nm=None,
                frame_interval_s=None, source=None, threshold_provenance=None,
                per_movie_thresholds=None,
-               outcome=None, at_once: int = 1):
+               outcome=None, at_once: int = 1, replaced=None):
     """Write what a tracking run was GIVEN, beside what it produced.
+
+    ``replaced`` (`replacerun.summary`) says, for a run that replaced an earlier one, where
+    the earlier results went, which movies were tracked anew and which kept their earlier
+    results; null for a run that replaced nothing.
 
     The XMLs do not make a run reproducible, and a real run proved it. The
     experimenter tracked a 4500-frame acquisition and the XML recorded `nframes = 2588`,
@@ -1177,6 +1181,8 @@ def record_run(output_dir, *, settings, movies, crops=None, pixel_size_nm=None,
         "outcome": outcome,
         # Fijis run side by side (`run_batch`'s ``at_once``); the tracks do not depend on it
         "movies_at_once": int(at_once or 1),
+        # A REPLACING RUN's earlier results, moved aside first (`replacerun`, 4 Dec 2026)
+        "replaced": replaced,
     }
     path = output_dir / RUN_RECORD_FILENAME
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

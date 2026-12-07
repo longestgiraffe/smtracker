@@ -43,6 +43,7 @@ __all__ = [
     "loose_snapshots",
     "movie_names_beside",
     "BESIDE_THE_MOVIES",
+    "optional_extras",
 ]
 
 #: What a role reading the snapshots beside the movies shows where a folder name would.
@@ -94,6 +95,10 @@ class ChannelResolution:
     #: ``{role: [folders]}`` named like the role but holding none of the movies' images, passed over for the one
     #: that does (`resolve_channels`); named by `describe` so the choice can be checked.
     passed_over: dict = field(default_factory=dict)
+    #: ``{role: folder}`` for an OPTIONAL extra image (`resolve_channels(optional=)`), found only where exactly one
+    #: folder matches: read when it is there, never needed, never limiting the fields (`common_fields`), never a
+    #: reason for the run to wait (`ok`). (4 Dec 2026, the manual's questions, approved "all recommended".)
+    extra: dict[ChannelRole, Path] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -117,7 +122,7 @@ class ChannelResolution:
             files = self.files_of[role]
             hit = same_movie(name, files)              # by series number when the name differs
             return files.get(hit) if hit is not None else None
-        folder = self.resolved.get(role)
+        folder = self.resolved.get(role) or self.extra.get(role)
         if folder is None:
             return None
         for infix in ("", *sorted(ACQUISITION_SUFFIXES)):
@@ -176,7 +181,7 @@ def folders_in(root) -> list[Path]:
 
 
 def resolve_channels(root, roles, *, overrides=None,
-                     aliases=None) -> ChannelResolution:
+                     aliases=None, optional=()) -> ChannelResolution:
     """Map each required role to a folder under `root`.
 
     `roles` is what the model declares it needs, e.g. `("phase", "sum")`.
@@ -187,6 +192,11 @@ def resolve_channels(root, roles, *, overrides=None,
     A role is resolved automatically ONLY when exactly one folder matches its aliases, or
     exactly one of several holds the movies' images. Two matches is a question, not a coin
     toss.
+
+    ``optional`` names roles to look for AFTER the required ones: a role found (exactly one folder matches, not taken
+    by a required role, and not already resolved) goes to ``extra``; otherwise it is simply absent. A phase-only
+    model asks for ``("sum",)`` so the fill check reads the fluorescence and the alignment check has an image to
+    compare the outlines with (`segment._check_alignment`); a condition without ``sum/`` behaves as before.
     """
     from ..rawmovie import same_movie
 
@@ -236,8 +246,23 @@ def resolve_channels(root, roles, *, overrides=None,
                 out.ambiguous.add(role)
             out.unresolved[role] = matches or [p for p in present if p not in taken]
 
+    for role in optional:
+        if role in out.resolved or role in overrides:
+            continue
+        wanted = tuple(a.lower() for a in aliases.get(role, (role,)))
+        matches = [p for p in present if p.name.lower() in wanted and p not in taken]
+        if len(matches) == 1:
+            out.extra[role] = matches[0]
+            taken.add(matches[0])
+
     out.ignored = [p for p in present if p not in taken]
     return out
+
+
+def optional_extras(roles) -> tuple:
+    """The roles worth reading beside ``roles`` when they are there: the fluorescence ``sum`` image a phase-only model
+    does not ask for, which the fill and alignment checks use (`segment.segment_field`, `segment._check_alignment`)."""
+    return tuple(r for r in ("sum",) if r not in roles)
 
 
 def movie_names_beside(folder) -> list:

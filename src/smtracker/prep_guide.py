@@ -53,7 +53,7 @@ _TEXT = {
         "The threshold is k times each movie's LoG noise, on TrackMate's spot-quality scale. "
         "The default k is 7.2, the strict end of the usual range (3-5). A noise 1.5 times the "
         "median or more suggests two sessions in one condition. A value you type applies to "
-        "every movie."),
+        "every movie; empty the field to go back to the measured thresholds."),
     "radius_px": (
         "How big a molecule looks: the detector's kernel, matched to the microscope's "
         "spot size from the emission wavelength, the NA and the pixel size.",

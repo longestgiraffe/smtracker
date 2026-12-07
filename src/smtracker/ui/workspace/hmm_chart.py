@@ -86,6 +86,7 @@ from ...hmm_run import (
     UNCERTAINTY_LABELS as RUN_UNCERTAINTY_LABELS,
     HMMRunError,
     run_config,
+    settle_seed,
     states_of,
 )
 from ...workspace_view import (
@@ -778,8 +779,10 @@ class HMMConfigDialog(RunDialog):
         self._keys = [str(k) for k, _name in conditions]
         self._names = {str(k): str(name) for k, name in conditions}
         self._factors = dict(factors or {})
+        # a REMEMBERED setting that asks for 4 states (retired 4 Dec 2026) is put back to the standard and says so
+        seed, self._seed_note = settle_seed(seed)
         try:
-            seed = run_config(seed or {}, conditions=self._keys, factors=self._factors)
+            seed = run_config(seed, conditions=self._keys, factors=self._factors)
         except HMMRunError:
             seed = run_config({}, conditions=self._keys, factors=self._factors)
         self.helpers: dict = {}
@@ -804,14 +807,11 @@ class HMMConfigDialog(RunDialog):
         self._chunks_label = label("chunks", ty.ui("xs"), t.muted_foreground)
         self._sigma = Segmented(t, list(SIGMA_LABELS), current=SIGMA_MODES.index(seed["sigma"]), size="sm")
         self._sigma.changed.connect(lambda _i: self._sync())
-        self._best = Segmented(t, [f"{k} states" for k in BEST_MAX], current=BEST_MAX.index(seed["best_max"]),
-                               size="sm")
         # THE GENERAL PAGE
         for name, control, key, extra in ((SHARED_D_NAME, self._shared, "shared_d", ()),
                                           ("Uncertainty", self._uncertainty, "uncertainty",
                                            (self._chunks, self._chunks_label)),
-                                          ("σ correction", self._sigma, "sigma", ()),
-                                          ("Best (BIC) up to", self._best, "best_max", ())):
+                                          ("σ correction", self._sigma, "sigma", ())):
             line, more = RUN_HELP[key]
             self.helpers[key] = self.add_setting(name, control, line, more, extra)
             if key == "sigma":
@@ -941,7 +941,7 @@ class HMMConfigDialog(RunDialog):
         self._sigma_note.setVisible(SIGMA_MODES[self._sigma.current()] == "tracker" and bool(self._sigma_note.text()))
         try:
             self.config()
-            self._hint.setText("")
+            self._hint.setText(self._seed_note)
             self._run_btn.setEnabled(True)
         except HMMRunError as exc:
             self._hint.setText(str(exc))
@@ -966,7 +966,7 @@ class HMMConfigDialog(RunDialog):
                 rows[k] = row
         return run_config({"conditions": chosen, "states": every, "shared_d": shared,
                            "uncertainty": RUN_UNCERTAINTY[self._uncertainty.current()],
-                           "sigma": SIGMA_MODES[self._sigma.current()], "best_max": BEST_MAX[self._best.current()],
+                           "sigma": SIGMA_MODES[self._sigma.current()], "best_max": BEST_MAX[-1],
                            "chunks": int(self._chunks.value()), "rows": rows},
                           conditions=self._keys, factors=self._factors)
 

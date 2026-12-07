@@ -564,9 +564,9 @@ def unavailable(kind: str, payload, test: str = "welch") -> str:
                 "run with Uncertainty = Replicates for the paired test")
     if test in CELL_TESTS and getattr(data, "pseudo", None):
         return (f"the replicates here are random chunks of one culture (Uncertainty: Chunks); the "
-                f"{TEST_LABELS[test].lower()} reads real replicates. Welch or the equivalence test compare the "
-                f"chunks, or run the {'Apparent Diffusion' if kind == 'appd_bubbles' else 'SQD'} with "
-                f"Uncertainty = Replicates")
+                f"{TEST_LABELS[test].lower()} reads real replicates. Difference beyond margin (the standard "
+                f"here), Welch or the equivalence test compare the chunks, or run the "
+                f"{'Apparent Diffusion' if kind == 'appd_bubbles' else 'SQD'} with Uncertainty = Replicates")
     if test in CELL_TESTS and not any(entry.get("cells") for entry in values.values()):
         from .workspace_view import setting_words
 

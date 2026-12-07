@@ -8,7 +8,9 @@ move with the condition?", which needs ONE set of clusters.
 THE SHARED MODE. The k-means centroids are fitted ONCE on the pooled tracks of every condition
 (`clustering.shared_clusters`), k chosen on the pool against the same null (`clustering.select_k`) or set by hand, and
 every condition's tracks are assigned to the nearest centroid. Clusters are numbered slowest first, the same in every
-condition. Each condition's share per cluster is then given PER REPLICATE.
+condition, BY THE FITTED D of each cluster's pooled tracks: the rule of a condition clustered alone
+(`clustering.ranked_by_D`; the centroid's mean feature until 4 Dec 2026, which could disagree). A cluster whose D cannot be
+fitted raises `ClusteringError`, the result's "error" naming it. Each condition's share per cluster is then given PER REPLICATE.
 
 INVARIANTS.
 - A share is a fraction of TRACKS (each clustered track counts once), never of steps: it is not an SQD fraction
@@ -87,8 +89,7 @@ def compute_shared_clustering(project, conditions, *, n_lags: int = 4, feature: 
     import warnings
 
     from .canonical import without_attrs
-    from .clustering import (POOL_SEP, ClusteringError, describe_clusters, msd_features, pool_tables, select_k,
-                             shared_clusters)
+    from .clustering import POOL_SEP, ClusteringError, msd_features, pool_tables, select_k, shared_clusters
     from .clustering_null import null_for
     from .clustering_view import _cluster_curves, _pooled_null_D
     from .msd import MSDError
@@ -137,8 +138,8 @@ def compute_shared_clustering(project, conditions, *, n_lags: int = 4, feature: 
     import pandas as pd
 
     pooled_assignment = pd.Series(pooled_labels, name="cluster")
-    described = describe_clusters(pooled, pooled_assignment, k=best, n_lags=n_lags).sort_values(
-        "cluster").reset_index(drop=True)
+    # the clusters as `shared_clusters` described and ordered them (slowest by fitted D, `clustering.ranked_by_D`)
+    described = shared.clusters.sort_values("cluster").reset_index(drop=True)
     rows = []
     for c in described.itertuples():
         alpha = float(c.alpha)

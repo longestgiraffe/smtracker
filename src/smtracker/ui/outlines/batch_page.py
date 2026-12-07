@@ -35,8 +35,8 @@ class OutlineBatchPage(BatchPage):
             stop_text="Stop after the field in hand", ignorable=True,
             intro=("Segment every condition under several parent folders, one after the "
                    "other. Fields that already have an outline, including hand-corrected "
-                   "ones, are kept unless Replace is ticked. Each condition uses the model "
-                   "set in Options. Ignore leaves a condition out until you press Include."),
+                   "ones, are kept unless Replace is ticked. Every condition uses the model "
+                   "set in Options, whatever the Segment page shows. Ignore leaves a condition out until you press Include."),
             parent=parent)
         s = self.settings
         self.replace = Checkbox(t, checked=False)

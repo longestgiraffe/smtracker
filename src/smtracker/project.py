@@ -197,6 +197,11 @@ def _canonical_cache_key(available, *, day_maps, localization_precision_nm,
                 files.append([name, raw.relative_to(root).as_posix(), st.st_size, st.st_mtime_ns])
         for pattern in patterns:
             for p in sorted(root.glob(pattern)):
+                # `backups/` IS NEVER READ (the loader skips it), so it is not an input: a
+                # Replace that moves a run there (`replacerun`, 4 Dec 2026) changes the key
+                # only through the files it changed outside it
+                if "backups" in p.relative_to(root).parts:
+                    continue
                 try:
                     st = p.stat()
                 except OSError:

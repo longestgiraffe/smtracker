@@ -58,7 +58,7 @@ class ImageChannelsDialog(OverlayDialog):
         # channel rows over each other to make up for it.
         note = label("Each channel becomes a Background beside Phase, Sum and Movie. A movie's image is\n"
                      "<movie>.tif in its folder. A folder inside a condition's folder is looked up in every\n"
-                     "condition, as phase and sum are; a folder elsewhere is used as given. Saved with the project.",
+                     "condition, as phase and sum are; a folder elsewhere is used as given. Remembered on this computer for this project.",
                      ty.ui("sm"), t.muted_foreground)
         self.card_lay.addWidget(note)
         # THE GRID IN THE CARD'S OWN LAYOUT, as the outlines' channel dialog has it: inside a host widget the card

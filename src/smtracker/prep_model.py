@@ -27,7 +27,7 @@ __all__ = ["CutReport", "ranges_with_read_movies", "common_cut", "saved_crops",
            "open_condition", "open_session", "read_movie_curves", "file_curves",
            "propose", "propose_all", "set_crop", "apply_common_cut", "apply_common_edges", "auto_flat_tolerance", "apply_flat_tolerance", "AUTO_FLAT_LADDER", "AUTO_FLAT_SHARE", "save",
            "REQUIRED_CALIBRATION", "set_calibration", "copy_calibration",
-           "fill_from_acquisition", "probe_acquisition", "loose_acquisitions",
+           "fill_from_acquisition", "probe_acquisition", "loose_acquisitions", "loose_note",
            "seed_tracking", "set_tracking", "copy_tracking", "measurable",
            "record_noise", "rethreshold", "thresholds_for", "tracking_gaps", "summarise_noise",
            "TRACKS_FOLDER", "SECONDS_PER_MOVIE", "MAX_AT_ONCE", "default_at_once", "minutes_at_once",
@@ -38,6 +38,7 @@ __all__ = ["CutReport", "ranges_with_read_movies", "common_cut", "saved_crops",
            "UTRACK_SECONDS_PER_FRAME", "set_utrack", "utrack_psf_preview",
            "utrack_earlier", "UTrackInputs", "utrack_inputs", "utrack_background_masks",
            "track_condition_utrack", "OWN_INTERVAL_ABOVE", "movie_intervals",
+           "replaced_outcome", "replaced_lines",
            "NEXT_STEPS", "next_step"]
 
 
@@ -473,12 +474,14 @@ def write_projections(movies, crops: dict, out_root, kind: str, *,
 def save_condition(out_root, crops: dict, *, pixel_size_nm, frame_interval_s,
                    curves: dict | None = None, movies=(), label=None, emission_nm=None,
                    numerical_aperture=None, projection: str | None = None,
-                   on_progress=None) -> Path:
+                   on_progress=None, on_crops_written=None) -> Path:
     """Write a condition's `crops.json`, and its curves and projections beside it.
 
     `crops.json` is the single record of a crop and goes first, so a failing curve or
     projection cannot cost it. ``curves`` writes the bleaching record (``None`` skips it),
-    ``projection`` the `sum/` images (``None`` skips them). Returns the path written.
+    ``projection`` the `sum/` images (``None`` skips them). ``on_crops_written(path)`` is
+    called as soon as `crops.json` is on disk, before the curves and projections, so a
+    caller can count the ranges saved whatever follows. Returns the path written.
     """
     from .movieprep import CROPS_FILENAME, save_crops
 
@@ -487,6 +490,8 @@ def save_condition(out_root, crops: dict, *, pixel_size_nm, frame_interval_s,
     save_crops(path, crops, pixel_size_nm=pixel_size_nm,
                frame_interval_s=frame_interval_s, label=label,
                emission_nm=emission_nm, numerical_aperture=numerical_aperture)
+    if on_crops_written is not None:
+        on_crops_written(path)
     if curves is not None:
         write_curves(curves, crops, out_root, frame_interval_s, on_progress=on_progress)
     if projection is not None:
@@ -693,14 +698,32 @@ def open_session(folder) -> dict:
 
 def loose_acquisitions(folder) -> list:
     """Raw acquisitions sitting directly in ``folder`` when it ALSO holds conditions --
-    named so the session can say they were not opened."""
-    from .rawmovie import ACQUISITION_SUFFIXES
+    named so the session can say they were not opened. TIFF stacks count as `.nd2`/`.stk`
+    do (`rawmovie.acquisition_files`; 4 Dec 2026)."""
+    from .rawmovie import RawMovieError, acquisition_files
 
     try:
-        return sorted(p.name for p in Path(folder).iterdir()
-                      if p.is_file() and p.suffix.lower() in ACQUISITION_SUFFIXES)
-    except OSError:
+        return sorted(p.name for p in acquisition_files(folder))
+    except (OSError, RawMovieError):
         return []
+
+
+def loose_note(folder, names) -> str:
+    """The warning for acquisitions left loose beside a folder's conditions, or ``""``.
+
+    ONE WORDING for the preparation window's note and both batches' note rows (4 Dec 2026,
+    the manual's questions, approved 'all recommended': the batches left them out without
+    a word). ``names`` are the conditions opened under ``folder``; a folder that is itself
+    the one condition has none loose (its acquisitions are its movies)."""
+    folder = Path(folder)
+    if list(names) == [folder.name]:
+        return ""
+    loose = loose_acquisitions(folder)
+    if not loose:
+        return ""
+    return (f"{len(loose)} acquisition(s) sit loose in {folder.name} beside its "
+            f"conditions and were not opened: {', '.join(loose[:4])}"
+            + (" ..." if len(loose) > 4 else ""))
 
 
 def read_movie_curves(path, flat_tolerance: float | None = None):
@@ -829,6 +852,12 @@ def save(state: ConditionState, *, projection: str | None = None,
     REFUSED BY NAME without a pixel size and a frame interval: neither has a default
     anywhere in this project, every D scales with them, and `load_crops` would refuse the
     file it wrote.
+
+    THE RANGES COUNT AS SAVED ONCE `crops.json` IS WRITTEN (4 Dec 2026, the manual's
+    questions, approved 'all recommended'): ``saved`` was set only after the curves and
+    projections, so a failing projection left the row reading "unsaved changes" over a
+    file that held them. A failure after `crops.json` is raised with words saying the
+    ranges are saved.
     """
     gaps = [key for key in ("pixel_size_nm", "frame_interval_s")
             if state.calibration.get(key) is None]
@@ -836,17 +865,29 @@ def save(state: ConditionState, *, projection: str | None = None,
         raise PrepError(f"{state.name}: set the {words_list(gaps)} before saving")
     if not state.crops:
         raise PrepError(f"{state.name}: no ranges to save yet")
-    cal = state.calibration
-    path = save_condition(
-        state.folder, state.crops, pixel_size_nm=cal["pixel_size_nm"],
-        frame_interval_s=cal["frame_interval_s"],
-        curves=state.curves if write_curves_too else None, movies=state.movies,
-        label=cal.get("label"), emission_nm=cal.get("emission_nm"),
-        numerical_aperture=cal.get("numerical_aperture"), projection=projection,
-        on_progress=on_progress)
-    state.saved = dict(state.crops)
-    state.saved_calibration = dict(state.calibration)
-    return path
+    cal = dict(state.calibration)
+    crops = dict(state.crops)
+    written = []
+
+    def crops_written(path):
+        state.saved = dict(crops)
+        state.saved_calibration = dict(cal)
+        written.append(path)
+
+    try:
+        return save_condition(
+            state.folder, crops, pixel_size_nm=cal["pixel_size_nm"],
+            frame_interval_s=cal["frame_interval_s"],
+            curves=state.curves if write_curves_too else None, movies=state.movies,
+            label=cal.get("label"), emission_nm=cal.get("emission_nm"),
+            numerical_aperture=cal.get("numerical_aperture"), projection=projection,
+            on_progress=on_progress, on_crops_written=crops_written)
+    except Exception as exc:
+        if not written:
+            raise
+        raise PrepError(f"the ranges and calibration are saved in {written[0]}, but the "
+                        f"curves or projections were not written: "
+                        f"{type(exc).__name__}: {exc}") from exc
 
 
 # ---------------------------------------------------------------- calibration edits
@@ -1067,8 +1108,9 @@ def set_tracking(state: ConditionState, key: str, text: str,
 
     A TYPED THRESHOLD PINS ONE NUMBER FOR EVERY MOVIE of the condition and drops the
     per-movie table -- otherwise the grid would show one number while the run used
-    another. Measuring again returns to per-movie. Empty clears a typed value back to
-    the derived or measured one.
+    another. Measuring again keeps a typed threshold (`record_noise`); emptying the field
+    returns it to the measured per-movie thresholds. Empty clears any typed value back to
+    the measured, derived or standard one.
     """
     from .trackmate_run import TRACKING_FIELDS
 
@@ -1139,7 +1181,9 @@ def measurable(state: ConditionState) -> list:
 
 
 def record_noise(state: ConditionState, summary: dict) -> None:
-    """File a noise measurement: the median threshold, unless one was typed."""
+    """File a noise measurement. The median threshold becomes the condition's, unless one
+    was typed: a typed threshold stays, and the measurement is kept beneath it, so emptying
+    the field (`set_tracking`) returns to the per-movie thresholds."""
     state.noise = dict(summary)
     if "threshold" not in state.typed:
         state.tracking["threshold"] = float(summary["threshold"])
@@ -1336,6 +1380,11 @@ def track_condition(inputs: RunInputs, *, install, on_progress=None, stop=None,
     ``on_progress(index, total, row)`` is `run_batch`'s, with ``row`` a plain dict;
     ``stop()`` is asked before each movie. Runs on a THREAD: the work is a Fiji
     subprocess per movie, so the GIL is free while it waits.
+
+    EARLIER RESULTS IN ``trackmate/`` ARE MOVED ASIDE FIRST (`replacerun`; the callers reach
+    this with them only when Replace is ticked) and put back for every movie the run did not
+    track; the record's ``replaced`` says which. `PrepError` when one cannot be moved, with
+    nothing changed.
     """
     from .trackmate_run import (
         STOPPED_ERROR,
@@ -1348,25 +1397,54 @@ def track_condition(inputs: RunInputs, *, install, on_progress=None, stop=None,
         track_counts,
     )
 
-    def record(outcome=None):
+    from .rawmovie import movie_name
+    from .replacerun import ReplaceError, back_up, restore, summary, trackmate_items
+
+    def record(outcome=None, replaced=None):
         return record_run(
             inputs.output_dir, settings=inputs.settings, movies=inputs.movies,
             crops=inputs.crops, pixel_size_nm=inputs.pixel_size_nm,
             frame_interval_s=inputs.frame_interval_s, source="raw",
             threshold_provenance=("adaptive_per_movie" if inputs.per_movie
                                   else "one_for_the_batch"),
-            per_movie_thresholds=inputs.per_movie, outcome=outcome, at_once=at_once)
+            per_movie_thresholds=inputs.per_movie, outcome=outcome, at_once=at_once,
+            replaced=replaced)
 
-    path = record()
+    # A REPLACING RUN MOVES THE EARLIER RESULTS ASIDE FIRST (4 Dec 2026, the manual's
+    # questions, approved 'all recommended'; `replacerun`): a stopped Replace left an old
+    # XML for each movie not reached beside the new ones, under a run.json describing only
+    # the new run. The window and the batch reach this with earlier results only when
+    # Replace is ticked. Refused, with nothing changed, when one cannot be moved.
+    condition_dir = Path(inputs.output_dir).parent
+    names = [movie_name(Path(m)) for m in inputs.movies]
+    try:
+        backup = back_up(condition_dir, *trackmate_items(condition_dir, names))
+    except ReplaceError as exc:
+        raise PrepError(f"{inputs.condition}: {exc}") from exc
     progress = None
     if on_progress is not None:
         def progress(index, total, row):
             on_progress(index, total, {k: row[k] for k in
                                        ("movie", "n_spots", "n_tracks", "threshold",
                                         "seconds", "ok", "error")})
-    table = run_batch(list(inputs.movies), inputs.output_dir, settings=inputs.settings,
-                      install=install, crops=inputs.crops, thresholds=inputs.per_movie,
-                      on_progress=progress, stop=stop, at_once=at_once)
+    try:
+        path = record(replaced=summary(backup, finished=False))
+        table = run_batch(list(inputs.movies), inputs.output_dir, settings=inputs.settings,
+                          install=install, crops=inputs.crops, thresholds=inputs.per_movie,
+                          on_progress=progress, stop=stop, at_once=at_once)
+    except BaseException:
+        # the run itself failed: every earlier result goes back, the record included
+        restore(backup, None, shared=True, current=trackmate_items(condition_dir, names)[0])
+        raise
+    # EACH MOVIE HOLDS ITS NEW RESULTS OR ITS EARLIER ONES: a movie this run did not track
+    # (stopped, never reached, failed) gets its earlier results back
+    done = {movie_name(Path(p)): bool(ok) for p, ok in
+            zip(table["path"] if "path" in table else table["movie"], table["ok"])}
+    unfinished = [n for n in names if not done.get(n)]
+    put_back = restore(backup, unfinished,
+                       current=trackmate_items(condition_dir, unfinished)[0])
+    replaced = summary(backup, tracked=[n for n in names if done.get(n)],
+                       kept=put_back["restored"], errors=put_back["errors"])
     stopped = int((table["error"] == STOPPED_ERROR).sum())
     failed = int((~table["ok"]).sum()) - stopped
     flagged = 0
@@ -1381,6 +1459,10 @@ def track_condition(inputs: RunInputs, *, install, on_progress=None, stop=None,
     if stopped:
         verdict = (f"Stopped: {stopped} movie(s) not run; this condition is not fully "
                    f"tracked.\n{verdict}")
+    elif failed:
+        verdict = f"{verdict}\n{failed} movie(s) failed; this condition is not fully tracked."
+    if replaced:
+        verdict = "\n".join([verdict, *replaced_lines(replaced)])
     precision = fit_spot_precision(inputs, table)
     if precision["words"]:
         verdict = f"{verdict}\n{precision['words']}"
@@ -1389,11 +1471,37 @@ def track_condition(inputs: RunInputs, *, install, on_progress=None, stop=None,
     tracks, usable = track_counts(raw)
     outcome = {"movies": int(len(table)), "failed": failed, "stopped": stopped,
                "flagged": flagged, "tracks": tracks, "usable_tracks": usable,
-               "spot_precision": {k: precision[k] for k in ("fitted_movies", "failed_movies")}}
-    record(outcome)
+               "spot_precision": {k: precision[k] for k in ("fitted_movies", "failed_movies")},
+               **replaced_outcome(replaced)}
+    record(outcome, replaced=replaced)
     return {"condition": inputs.condition, "record": str(path), "outcome": outcome,
             "verdict": verdict, "summary": summary,
             "track_files": len(track_files(inputs.output_dir.parent))}
+
+
+def replaced_outcome(replaced) -> dict:
+    """The outcome's counts for a run that replaced an earlier one (`replacerun.summary`):
+    ``kept_earlier`` (movies that kept their earlier results) and ``earlier_results`` (the
+    backup folder). Empty for a run that replaced nothing."""
+    if not replaced:
+        return {}
+    return {"kept_earlier": len(replaced.get("kept_earlier") or ()),
+            "earlier_results": replaced["earlier_results"]}
+
+
+def replaced_lines(replaced) -> list:
+    """What a replacing run says it did with the earlier results, one line each."""
+    if not replaced:
+        return []
+    kept = list(replaced.get("kept_earlier") or ())
+    lines = [f"The earlier results were moved to {replaced['earlier_results']} in the "
+             f"condition before the run."]
+    if kept:
+        lines.append(f"{len(kept)} movie(s) kept their earlier results: "
+                     + ", ".join(kept[:6]) + (" ..." if len(kept) > 6 else ""))
+    for error in replaced.get("errors") or ():
+        lines.append(f"Not put back: {error}")
+    return lines
 
 
 def fit_spot_precision(inputs: RunInputs, table) -> dict:
@@ -1918,11 +2026,14 @@ def utrack_inputs(state, settings) -> UTrackInputs:
         if outlines is None or not outlines.complete:
             have = 0 if outlines is None else outlines.n_with_outlines
             # SAY WHERE IT IS SWITCHED ON AND HOW TO TRACK WITHOUT IT (23 Oct 2026: "why cannot i
-            # track without cell meshes?" -- the test was on in remembered settings, off in the lab's)
+            # track without cell meshes?" -- the test was on in remembered settings, off in the lab's).
+            # Emptying the field works since 4 Dec 2026 (`calibration_page.Field` commits an empty
+            # value), and the words name the field.
             raise PrepError(f"{state.name}: the cell-free background test is on (alpha "
                             f"{settings.background_alpha:g}, u-track card) and needs cell outlines for "
                             f"every movie ({have} of {len(state.movies)} have them). Segment them, "
-                            f"or clear that field (off) to track without it")
+                            f"or empty the Cell-free background test field on the u-track card to "
+                            f"track without it")
     return UTrackInputs(
         condition=state.name, folder=Path(state.folder), movies=tuple(state.movies),
         names={Path(p).stem: n for p, n in zip(state.movies, state.names)},
@@ -2033,15 +2144,18 @@ def track_condition_utrack(inputs: UTrackInputs, *, matlab, utrack, replace: boo
     tracks, usable = track_counts(raw)
     stopped = int((table["error"] == STOPPED_ERROR).sum())
     failed = int((~table["ok"]).sum()) - stopped
+    replaced = table.attrs.get("replaced")
     outcome = {"movies": int(len(table)), "failed": failed, "stopped": stopped,
-               "tracks": tracks, "usable_tracks": usable, "no_tracks": len(empty)}
+               "tracks": tracks, "usable_tracks": usable, "no_tracks": len(empty),
+               **replaced_outcome(replaced)}
     path = record_run(inputs.folder, settings=inputs.settings, matlab=matlab, utrack=utrack,
                       movies=list(inputs.names.values()), crops=inputs.crops,
                       pixel_size_nm=inputs.pixel_size_nm,
                       frame_interval_s=inputs.frame_interval_s,
                       numerical_aperture=inputs.numerical_aperture,
                       emission_nm=inputs.emission_nm, outcome=outcome,
-                      movie_intervals=own, work_folder=work_folder or None, at_once=at_once)
+                      movie_intervals=own, work_folder=work_folder or None, at_once=at_once,
+                      replaced=replaced)
     bad = table[~table["ok"]]
     verdict_lines = []
     if stopped:
@@ -2051,6 +2165,9 @@ def track_condition_utrack(inputs: UTrackInputs, *, matlab, utrack, replace: boo
                       if r.error != STOPPED_ERROR]
     verdict_lines.append(f"u-track tracked {int(table['ok'].sum())} of {len(table)} "
                          f"movie(s).")
+    if failed and not stopped:
+        verdict_lines.append(f"{failed} movie(s) failed; this condition is not fully tracked.")
+    verdict_lines += replaced_lines(replaced)
     if empty:
         verdict_lines.append(
             f"No tracks in {len(empty)} movie(s): {', '.join(sorted(empty))}. u-track found "
